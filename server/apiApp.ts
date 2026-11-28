@@ -23,6 +23,12 @@ import {
   testMerchantAlertChannel
 } from './merchantAlerts.ts';
 import type { MerchantAlertChannel, MerchantAlertEventType } from './merchantAlerts.ts';
+import {
+  createOrUpdateConfirmationRecord,
+  mountOrderConfirmationRoutes,
+  mountWhatsAppRawWebhookRoute,
+  sendCustomerConfirmationSms
+} from './orderConfirmation.ts';
 
 export type CourierProvider =
   | 'none'
@@ -89,6 +95,13 @@ export interface ServerStoreApiConfig {
   merchantAlertsOnNewOrder?: boolean;
   merchantAlertsOnPayment?: boolean;
   merchantAlertsOnAbandoned?: boolean;
+  merchantAlertsOnCustomerConfirm?: boolean;
+  merchantAlertsOnCustomerCancel?: boolean;
+  customerConfirmEnabled?: boolean;
+  customerConfirmInteractiveButtons?: boolean;
+  customerConfirmViaSms?: boolean;
+  whatsappWebhookVerifyToken?: string;
+  whatsappAppSecret?: string;
   telegramAlertsEnabled?: boolean;
   telegramBotToken?: string;
   telegramChatIds?: string;
@@ -715,6 +728,19 @@ async function resolveConfigAsync(body: any): Promise<ServerStoreApiConfig> {
     merchantAlertsOnNewOrder: incoming.merchantAlertsOnNewOrder ?? cached?.merchantAlertsOnNewOrder ?? true,
     merchantAlertsOnPayment: incoming.merchantAlertsOnPayment ?? cached?.merchantAlertsOnPayment ?? true,
     merchantAlertsOnAbandoned: incoming.merchantAlertsOnAbandoned ?? cached?.merchantAlertsOnAbandoned ?? true,
+    merchantAlertsOnCustomerConfirm:
+      incoming.merchantAlertsOnCustomerConfirm ?? cached?.merchantAlertsOnCustomerConfirm ?? true,
+    merchantAlertsOnCustomerCancel:
+      incoming.merchantAlertsOnCustomerCancel ?? cached?.merchantAlertsOnCustomerCancel ?? true,
+    customerConfirmEnabled:
+      incoming.customerConfirmEnabled ?? cached?.customerConfirmEnabled ?? true,
+    customerConfirmInteractiveButtons:
+      incoming.customerConfirmInteractiveButtons ?? cached?.customerConfirmInteractiveButtons ?? true,
+    customerConfirmViaSms:
+      incoming.customerConfirmViaSms ?? cached?.customerConfirmViaSms ?? false,
+    whatsappWebhookVerifyToken:
+      incoming.whatsappWebhookVerifyToken ?? cached?.whatsappWebhookVerifyToken ?? '',
+    whatsappAppSecret: incoming.whatsappAppSecret ?? cached?.whatsappAppSecret ?? '',
     telegramAlertsEnabled: incoming.telegramAlertsEnabled ?? cached?.telegramAlertsEnabled ?? false,
     telegramBotToken: incoming.telegramBotToken ?? cached?.telegramBotToken ?? '',
     telegramChatIds: incoming.telegramChatIds ?? cached?.telegramChatIds ?? '',
@@ -744,6 +770,7 @@ async function dispatchWhatsAppMessage(
     trackingCode?: string;
     total?: number;
     isTest?: boolean;
+    interactiveButtons?: Array<{ id: string; title: string }>;
   }
 ): Promise<{ ok: boolean; message: string; latencyMs: number }> {
   const {
@@ -793,7 +820,26 @@ async function dispatchWhatsAppMessage(
         return { ok: false, message: 'رقم هاتف المستلم مطلوب لإرسال الرسالة', latencyMs: 0 };
       }
 
-      const bodyPayload = cfg.whatsappTemplateName?.trim()
+      const buttons = Array.isArray(payload?.interactiveButtons)
+        ? payload.interactiveButtons.slice(0, 3)
+        : [];
+      const useInteractive =
+        buttons.length > 0 && !cfg.whatsappTemplateName?.trim();
+
+      const sendMetaBody = async (bodyObj: Record<string, unknown>) =>
+        fetchJsonWithTimeout(
+          `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(bodyObj)
+          }
+        );
+
+      const standardBody = cfg.whatsappTemplateName?.trim()
         ? {
             messaging_product: 'whatsapp',
             to: e164Phone,
@@ -816,20 +862,34 @@ async function dispatchWhatsAppMessage(
             messaging_product: 'whatsapp',
             to: e164Phone,
             type: 'text',
-            text: { body: message }
+            text: { body: message, preview_url: true }
           };
 
-      const sendRes = await fetchJsonWithTimeout(
-        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(bodyPayload)
-        }
-      );
+      let sendRes = useInteractive
+        ? await sendMetaBody({
+            messaging_product: 'whatsapp',
+            to: e164Phone,
+            type: 'interactive',
+            interactive: {
+              type: 'button',
+              body: { text: message.slice(0, 1024) },
+              action: {
+                buttons: buttons.map(b => ({
+                  type: 'reply',
+                  reply: {
+                    id: b.id.slice(0, 256),
+                    title: b.title.slice(0, 20)
+                  }
+                }))
+              }
+            }
+          })
+        : await sendMetaBody(standardBody);
+
+      // Graceful fallback to standard text + confirmation link if interactive reply button call fails
+      if (useInteractive && !sendRes.ok) {
+        sendRes = await sendMetaBody(standardBody);
+      }
 
       return {
         ok: sendRes.ok,
@@ -956,9 +1016,17 @@ export function createApiApp(): Express {
       .catch(() => {});
   };
 
-  // Mount Chargily webhook BEFORE express.json() so HMAC-SHA256 verifies the exact raw body bytes
+  const confirmationDeps = {
+    getConfig: getOrFetchServerConfig,
+    getAllConfigs: () => Array.from(storeConfigMap.values()),
+    dispatchWhatsApp: dispatchWhatsAppMessage
+  };
+
+  // Mount Chargily & Meta WhatsApp webhooks BEFORE express.json() so HMAC-SHA256 verifies exact raw bytes
   mountChargilyRawWebhookRoute(app, { getConfig: getOrFetchServerConfig, onPaymentAlert });
+  mountWhatsAppRawWebhookRoute(app, confirmationDeps);
   app.use(express.json({ limit: '2mb' }));
+  mountOrderConfirmationRoutes(app, confirmationDeps);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, runtime: process.env.VERCEL ? 'vercel' : 'node' });
@@ -2191,11 +2259,6 @@ export function createApiApp(): Express {
   app.post('/api/integrations/order-whatsapp-hook', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();
     const cfg = storeId ? await getOrFetchServerConfig(storeId) : undefined;
-    if (!cfg || cfg.whatsappProvider === 'none' || !cfg.whatsappAutoSendOnOrder) {
-      res.json({ ok: true, skipped: true });
-      return;
-    }
-
     const {
       phone = '',
       orderNumber = '',
@@ -2204,16 +2267,58 @@ export function createApiApp(): Express {
       total = 0,
       wilayaName = '',
       commune = '',
-      storeName = ''
+      deliveryType = 'home',
+      paymentMethod = 'cod',
+      storeName = '',
+      baseOrigin = ''
     } = req.body || {};
+
+    if (!storeId || !orderNumber) {
+      res.json({ ok: true, skipped: true });
+      return;
+    }
+
+    // Always register a signed confirmation record so links & Meta button replies work seamlessly
+    const confirmRecord = createOrUpdateConfirmationRecord({
+      storeId,
+      storeName,
+      orderNumber,
+      customerName,
+      customerPhone: phone,
+      wilayaName,
+      commune,
+      deliveryType: deliveryType === 'stop' ? 'stop' : 'home',
+      bundleDetails,
+      total,
+      paymentMethod:
+        paymentMethod === 'chargily' || paymentMethod === 'baridimob' ? paymentMethod : 'cod',
+      baseOrigin: String(baseOrigin || req.headers.origin || '')
+    });
+
+    if (!cfg) {
+      res.json({ ok: true, skipped: true, confirmUrl: confirmRecord.confirmUrl });
+      return;
+    }
+
+    const confirmLinkEnabled = cfg.customerConfirmEnabled !== false;
+    const canSendWhatsApp =
+      cfg.whatsappProvider !== 'none' && Boolean(cfg.whatsappAutoSendOnOrder);
+    const canSendSms = Boolean(cfg.customerConfirmViaSms && cfg.smsAlertsEnabled);
+
+    if (!canSendWhatsApp && !canSendSms) {
+      res.json({ ok: true, skipped: true, confirmUrl: confirmRecord.confirmUrl });
+      return;
+    }
 
     let message =
       `السلام عليكم ${customerName}،\n` +
-      `تم استلام طلبك رقم ${orderNumber} من متجر ${storeName || 'المتجر'}.\n` +
+      `تم استلام طلبك رقم #${orderNumber} من متجر ${storeName || 'المتجر'}.\n` +
       `المنتج: ${bundleDetails}\n` +
       `العنوان: ${wilayaName}${commune ? ' - ' + commune : ''}\n` +
-      `المبلغ عند الاستلام: ${Math.round(Number(total) || 0)} دج\n` +
-      `سنتواصل معك قريباً لتأكيد الإرسال.`;
+      `المبلغ عند الاستلام: ${Math.round(Number(total) || 0)} دج` +
+      (confirmLinkEnabled
+        ? `\n\nلتأكيد طلبيتك وشحنها فوراً اضغط على الرابط:\n${confirmRecord.confirmUrl}`
+        : `\nسنتواصل معك قريباً لتأكيد الإرسال.`);
 
     if (cfg.whatsappConfirmTemplate && cfg.whatsappConfirmTemplate.trim()) {
       const vars: Record<string, string> = {
@@ -2224,27 +2329,60 @@ export function createApiApp(): Express {
         total: `${Math.round(Number(total) || 0)} دج`,
         wilaya: String(wilayaName),
         commune: String(commune),
-        deliveryType: 'توصيل',
+        deliveryType: deliveryType === 'stop' ? 'مكتب التوصيل' : 'توصيل للمنزل',
         shippingCost: '',
         trackingCode: '',
-        storePhone: ''
+        storePhone: '',
+        confirmUrl: confirmRecord.confirmUrl
       };
       let rendered = cfg.whatsappConfirmTemplate;
+      const hadPlaceholder = rendered.includes('{confirmUrl}');
       Object.entries(vars).forEach(([k, v]) => {
         rendered = rendered.split(`{${k}}`).join(v);
       });
       message = rendered.trim();
+      if (confirmLinkEnabled && !hadPlaceholder) {
+        message += `\n\nلتأكيد الطلبية بضغطة واحدة:\n${confirmRecord.confirmUrl}`;
+      }
     }
 
-    const result = await dispatchWhatsAppMessage(cfg, {
-      phone,
-      message,
-      orderNumber,
-      customerName,
-      status: 'new',
-      total
+    let waResult: { ok: boolean; message: string; latencyMs: number } | undefined;
+    if (canSendWhatsApp) {
+      const useInteractiveButtons =
+        cfg.whatsappProvider === 'meta_cloud' &&
+        confirmLinkEnabled &&
+        cfg.customerConfirmInteractiveButtons !== false;
+
+      waResult = await dispatchWhatsAppMessage(cfg, {
+        phone,
+        message,
+        orderNumber,
+        customerName,
+        status: 'new',
+        total,
+        interactiveButtons: useInteractiveButtons
+          ? [
+              { id: `confirm:${storeId}:${orderNumber}`, title: 'تأكيد الطلبية' },
+              { id: `cancel:${storeId}:${orderNumber}`, title: 'إلغاء الطلبية' }
+            ]
+          : undefined
+      });
+    }
+
+    let smsResult: { ok: boolean; message: string } | undefined;
+    if (canSendSms && confirmLinkEnabled) {
+      const compactSms =
+        `${storeName || 'المتجر'}: تم استلام طلبك #${orderNumber} (${Math.round(Number(total) || 0)} دج). ` +
+        `أكّد طلبيتك الآن: ${confirmRecord.confirmUrl}`;
+      smsResult = await sendCustomerConfirmationSms(cfg, phone, compactSms);
+    }
+
+    res.json({
+      ok: Boolean(waResult?.ok || smsResult?.ok),
+      confirmUrl: confirmRecord.confirmUrl,
+      whatsapp: waResult,
+      sms: smsResult
     });
-    res.json(result);
   });
 
   // 6b. Merchant Instant Alerts (Telegram + WhatsApp + SMS)

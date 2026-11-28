@@ -12,6 +12,7 @@ import { ALGERIA_WILAYAS } from '../../data/wilayas';
 import {
   COURIER_PROVIDER_INFO,
   GOOGLE_APPS_SCRIPT_TEMPLATE,
+  createPreviewConfirmationLink,
   sendWhatsAppViaApi,
   testCourierApi,
   testGoogleSheetApi,
@@ -109,6 +110,12 @@ export const ApiConfigTab: React.FC<Props> = ({
   const [showChargilyKey, setShowChargilyKey] = useState(false);
   const [showTelegramToken, setShowTelegramToken] = useState(false);
   const [showSmsSecret, setShowSmsSecret] = useState(false);
+  const [showWaAppSecret, setShowWaAppSecret] = useState(false);
+
+  // Two-way confirmation preview link state
+  const [previewConfirmUrl, setPreviewConfirmUrl] = useState<string | null>(null);
+  const [creatingPreviewLink, setCreatingPreviewLink] = useState(false);
+  const [copiedWebhookField, setCopiedWebhookField] = useState<string | null>(null);
 
   // Test states & feedback
   const [testingKey, setTestingKey] = useState<string | null>(null);
@@ -950,6 +957,215 @@ export const ApiConfigTab: React.FC<Props> = ({
               )}
             </div>
           )}
+
+          {/* Two-Way Automated Customer Confirmation Controls */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/70 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>التأكيد التلقائي ثنائي الاتجاه للزبون (رابط بضغطة زر + أزرار واتساب التفاعلية)</span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  عند دخول أي طلبية، تصل للزبون رسالة تحتوي على زر/رابط تأكيد فوري. بمجرد ضغطه على «تأكيد»، تتحول الطلبية إلى «مؤكد» تلقائياً ويصلك إشعار فوري على تيليغرام وواتساب وSMS.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold shrink-0">
+                <input
+                  type="checkbox"
+                  checked={form.customerConfirmEnabled !== false}
+                  onChange={e =>
+                    setForm({ ...form, customerConfirmEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <span>{form.customerConfirmEnabled !== false ? 'مفعّل' : 'معطّل'}</span>
+              </label>
+            </div>
+
+            {form.customerConfirmEnabled !== false && (
+              <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-slate-700/60">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.customerConfirmInteractiveButtons !== false}
+                      onChange={e =>
+                        setForm({
+                          ...form,
+                          customerConfirmInteractiveButtons: e.target.checked
+                        })
+                      }
+                      className="w-4 h-4 accent-emerald-600 rounded"
+                    />
+                    <span>إرسال أزرار «تأكيد الطلبية / إلغاء» التفاعلية داخل واتساب (Meta Cloud)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.customerConfirmViaSms)}
+                      onChange={e =>
+                        setForm({ ...form, customerConfirmViaSms: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-emerald-600 rounded"
+                    />
+                    <span>إرسال رابط التأكيد للزبون عبر SMS أيضاً (يتطلب تفعيل SMS في القسم 7)</span>
+                  </label>
+                </div>
+
+                {/* Meta Webhook URL & Verify Token Box */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      رابط Meta WhatsApp Webhook (انسخه في Meta ← WhatsApp ← Configuration)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        dir="ltr"
+                        value={
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/api/whatsapp/webhook`
+                            : '/api/whatsapp/webhook'
+                        }
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-mono text-slate-700 dark:text-slate-300"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url =
+                            typeof window !== 'undefined'
+                              ? `${window.location.origin}/api/whatsapp/webhook`
+                              : '/api/whatsapp/webhook';
+                          void navigator.clipboard?.writeText(url);
+                          setCopiedWebhookField('url');
+                          window.setTimeout(() => setCopiedWebhookField(null), 2000);
+                        }}
+                        className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedWebhookField === 'url' ? 'تم النسخ' : 'نسخ'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      رمز التحقق (Webhook Verify Token)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={form.whatsappWebhookVerifyToken || ''}
+                        onChange={e =>
+                          setForm({ ...form, whatsappWebhookVerifyToken: e.target.value })
+                        }
+                        placeholder="brightdz_wa_confirm_verify"
+                        className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tok =
+                            (form.whatsappWebhookVerifyToken || '').trim() ||
+                            'brightdz_wa_confirm_verify';
+                          void navigator.clipboard?.writeText(tok);
+                          setCopiedWebhookField('token');
+                          window.setTimeout(() => setCopiedWebhookField(null), 2000);
+                        }}
+                        className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        {copiedWebhookField === 'token' ? 'تم' : 'نسخ'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      Meta App Secret (اختياري للتحقق من توقيع الويبهوك)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showWaAppSecret ? 'text' : 'password'}
+                        dir="ltr"
+                        value={form.whatsappAppSecret || ''}
+                        onChange={e =>
+                          setForm({ ...form, whatsappAppSecret: e.target.value })
+                        }
+                        placeholder="من App Settings ← Basic ← App Secret"
+                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowWaAppSecret(!showWaAppSecret)}
+                        className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                      >
+                        {showWaAppSecret ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Customer Confirmation Preview Button */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/50">
+                  <button
+                    type="button"
+                    disabled={creatingPreviewLink}
+                    onClick={async () => {
+                      setCreatingPreviewLink(true);
+                      await onSaveConfig(form);
+                      const res = await createPreviewConfirmationLink({
+                        storeId: store.id,
+                        storeName: store.name
+                      });
+                      setCreatingPreviewLink(false);
+                      if (res.ok && res.confirmUrl) {
+                        setPreviewConfirmUrl(res.confirmUrl);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {creatingPreviewLink ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>إنشاء رابط تجريبي لمعاينة صفحة تأكيد الزبون</span>
+                  </button>
+
+                  {previewConfirmUrl && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <a
+                        href={previewConfirmUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                      >
+                        فتح صفحة التأكيد التجريبية الآن
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(previewConfirmUrl);
+                          setCopiedWebhookField('preview');
+                          window.setTimeout(() => setCopiedWebhookField(null), 2000);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold cursor-pointer"
+                      >
+                        {copiedWebhookField === 'preview' ? 'تم النسخ' : 'نسخ الرابط'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
         {/* 6. ONLINE PAYMENTS (CHARGILY PAY V2 + BARIDIMOB MANUAL) */}
@@ -1183,6 +1399,28 @@ export const ApiConfigTab: React.FC<Props> = ({
                   className="w-4 h-4 accent-emerald-600 rounded"
                 />
                 <span>طلبية متروكة (مرّة واحدة لكل جلسة)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.merchantAlertsOnCustomerConfirm !== false}
+                  onChange={e =>
+                    setForm({ ...form, merchantAlertsOnCustomerConfirm: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <span>تأكيد الزبون للطلبية (فوراً بعد ضغطه تأكيد)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.merchantAlertsOnCustomerCancel !== false}
+                  onChange={e =>
+                    setForm({ ...form, merchantAlertsOnCustomerCancel: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <span>إلغاء الزبون للطلبية</span>
               </label>
             </div>
           </div>

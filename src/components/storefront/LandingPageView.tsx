@@ -1047,7 +1047,9 @@ export const LandingPageView: React.FC<Props> = ({
       bundleDetails,
       total: finalTotalDisplay,
       wilayaName: selectedWilaya.nameAr,
-      commune: selectedCommune
+      commune: selectedCommune,
+      deliveryType,
+      paymentMethod
     });
 
     triggerMerchantOrderAlert({

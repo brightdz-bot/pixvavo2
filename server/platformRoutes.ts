@@ -111,7 +111,8 @@ export function createGlobalApiRateLimiter() {
       maxRequests = 15;
     } else if (
       req.path === '/api/payments/chargily/create-checkout' ||
-      req.path === '/api/billing/request'
+      req.path === '/api/billing/request' ||
+      req.path === '/api/orders/confirm'
     ) {
       bucketKey = `pay:${ip}`;
       windowMs = 5 * 60 * 1000;

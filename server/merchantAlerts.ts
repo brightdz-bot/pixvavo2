@@ -4,6 +4,8 @@ export type MerchantAlertEventType =
   | 'new_order'
   | 'payment_received'
   | 'abandoned_order'
+  | 'customer_confirmed'
+  | 'customer_cancelled'
   | 'test';
 
 export type MerchantAlertChannel = 'telegram' | 'whatsapp' | 'sms';
@@ -24,6 +26,7 @@ export interface MerchantAlertEventPayload {
   paymentMethod?: 'cod' | 'chargily' | 'baridimob';
   paymentStatus?: string;
   paymentReference?: string;
+  confirmChannel?: 'web_link' | 'whatsapp_button';
 }
 
 export interface ChannelDispatchResult {
@@ -246,6 +249,58 @@ export function buildMerchantAlertText(
       payload.paymentReference ? `المرجع: ${payload.paymentReference}` : null,
       payload.customerName ? `الزبون: ${payload.customerName}` : null,
       phone ? `الهاتف: ${phone}` : null
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (payload.eventType === 'customer_confirmed') {
+    const channelLabel =
+      payload.confirmChannel === 'whatsapp_button'
+        ? 'زر التأكيد داخل واتساب'
+        : 'رابط التأكيد الفوري';
+    if (compact) {
+      return (
+        `تأكيد زبون #${payload.orderNumber || ''} (${storeTitle}): ` +
+        `${payload.customerName || ''} ${phone} | ${formatDzdPlain(payload.total)} — الطلب مؤكد وجاهز للشحن.`
+      );
+    }
+    return [
+      `تم تأكيد الطلبية من طرف الزبون — ${storeTitle}`,
+      payload.orderNumber ? `رقم الطلب: #${payload.orderNumber}` : null,
+      payload.customerName ? `الزبون: ${payload.customerName}` : null,
+      phone ? `الهاتف: ${phone}` : null,
+      location ? `الوجهة: ${location} (${deliveryLabel})` : null,
+      payload.bundleDetails ? `الطلب: ${payload.bundleDetails}` : null,
+      payload.total ? `الإجمالي: ${formatDzdPlain(payload.total)}` : null,
+      `وسيلة التأكيد: ${channelLabel}`,
+      `الحالة: مؤكد وجاهز للشحن الآن`,
+      waDigits ? `واتساب الزبون: https://wa.me/${waDigits}` : null
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (payload.eventType === 'customer_cancelled') {
+    const channelLabel =
+      payload.confirmChannel === 'whatsapp_button'
+        ? 'زر الإلغاء داخل واتساب'
+        : 'رابط التأكيد الفوري';
+    if (compact) {
+      return (
+        `إلغاء زبون #${payload.orderNumber || ''} (${storeTitle}): ` +
+        `${payload.customerName || ''} ${phone} قام بإلغاء الطلبية.`
+      );
+    }
+    return [
+      `إلغاء طلبية من طرف الزبون — ${storeTitle}`,
+      payload.orderNumber ? `رقم الطلب: #${payload.orderNumber}` : null,
+      payload.customerName ? `الزبون: ${payload.customerName}` : null,
+      phone ? `الهاتف: ${phone}` : null,
+      payload.bundleDetails ? `الطلب: ${payload.bundleDetails}` : null,
+      payload.total ? `المبلغ: ${formatDzdPlain(payload.total)}` : null,
+      `وسيلة الإلغاء: ${channelLabel}`,
+      `تم تحديث حالة الطلبية إلى ملغى تلقائياً.`
     ]
       .filter(Boolean)
       .join('\n');
@@ -677,6 +732,8 @@ function isEventEnabledForStore(
   if (eventType === 'new_order') return cfg.merchantAlertsOnNewOrder !== false;
   if (eventType === 'payment_received') return cfg.merchantAlertsOnPayment !== false;
   if (eventType === 'abandoned_order') return cfg.merchantAlertsOnAbandoned !== false;
+  if (eventType === 'customer_confirmed') return cfg.merchantAlertsOnCustomerConfirm !== false;
+  if (eventType === 'customer_cancelled') return cfg.merchantAlertsOnCustomerCancel !== false;
   return false;
 }
 

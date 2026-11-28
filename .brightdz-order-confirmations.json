@@ -1,0 +1,25 @@
+{
+  "__v": 1,
+  "records": {
+    "store-smoke-1:TEST-1655": {
+      "storeId": "store-smoke-1",
+      "storeName": "متجر الاختبار",
+      "orderNumber": "TEST-1655",
+      "customerName": "أحمد بن علي (تجربة)",
+      "customerPhone": "0550123456",
+      "wilayaName": "الجزائر العاصمة",
+      "commune": "باب الزوار",
+      "deliveryType": "home",
+      "bundleDetails": "منتج تجريبي (الكمية: 1)",
+      "total": 3900,
+      "paymentMethod": "cod",
+      "status": "confirmed",
+      "channel": "web_link",
+      "token": "eyJzIjoic3RvcmUtc21va2UtMSIsIm8iOiJURVNULTE2NTUiLCJleHAiOjE3OTcxMTI4MzYzMTZ9.zsX0zChY_zUMnEBnbxWkxY9pk82ODcAAvdaEsyqluJc",
+      "confirmUrl": "http://localhost:3000/confirm-order?token=eyJzIjoic3RvcmUtc21va2UtMSIsIm8iOiJURVNULTE2NTUiLCJleHAiOjE3OTcxMTI4MzYzMTZ9.zsX0zChY_zUMnEBnbxWkxY9pk82ODcAAvdaEsyqluJc",
+      "isPreview": true,
+      "createdAt": "2026-11-28T22:00:36.317Z",
+      "decidedAt": "2026-11-28T22:00:36.327Z"
+    }
+  }
+}

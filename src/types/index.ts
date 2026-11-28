@@ -43,6 +43,9 @@ export interface Order {
   paymentStatus?: 'unpaid' | 'pending_verification' | 'paid' | 'failed';
   paymentReference?: string;
   paymentReceiptUrl?: string;
+  customerConfirmedAt?: string;
+  customerConfirmChannel?: 'web_link' | 'whatsapp_button';
+  customerConfirmUrl?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -348,6 +351,14 @@ export interface StoreApiConfig {
   merchantAlertsOnNewOrder?: boolean;
   merchantAlertsOnPayment?: boolean;
   merchantAlertsOnAbandoned?: boolean;
+  merchantAlertsOnCustomerConfirm?: boolean;
+  merchantAlertsOnCustomerCancel?: boolean;
+  // Two-Way Customer Order Confirmation (One-Tap Link + Meta Interactive Buttons + SMS)
+  customerConfirmEnabled?: boolean;
+  customerConfirmInteractiveButtons?: boolean;
+  customerConfirmViaSms?: boolean;
+  whatsappWebhookVerifyToken?: string;
+  whatsappAppSecret?: string;
   telegramAlertsEnabled?: boolean;
   telegramBotToken?: string;
   telegramChatIds?: string;

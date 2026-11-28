@@ -1203,6 +1203,17 @@ export const OrdersTab: React.FC<Props> = ({
                         >
                           {cfg.label}
                         </span>
+                        {order.customerConfirmedAt && (
+                          <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-1 whitespace-nowrap">
+                            {order.status === 'cancelled'
+                              ? 'إلغاء ذاتي من الزبون'
+                              : 'تأكيد ذاتي من الزبون'}{' '}
+                            ·{' '}
+                            {order.customerConfirmChannel === 'whatsapp_button'
+                              ? 'واتساب'
+                              : 'رابط فوري'}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-3 text-left" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">

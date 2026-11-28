@@ -9,11 +9,28 @@ import { RoleSwitcherBanner } from './components/common/RoleSwitcherBanner';
 import { MerchantDashboard } from './components/merchant/MerchantDashboard';
 import { PublicStorefront } from './components/storefront/PublicStorefront';
 import { PlatformOwnerDashboard } from './components/owner/PlatformOwnerDashboard';
+import { OrderConfirmPage } from './components/storefront/OrderConfirmPage';
 import {
   buildLandingPagePath,
   extractLandingSlugFromLocation,
   isPlatformDefaultHost
 } from './utils/urlRouting';
+
+function extractOrderConfirmTokenFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const direct = params.get('confirm_order');
+    if (direct && direct.trim()) return direct.trim();
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (pathname === '/confirm-order') {
+      const tok = params.get('token');
+      if (tok && tok.trim()) return tok.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 function getInitialSlugFromUrl(): string | null {
   return extractLandingSlugFromLocation();
@@ -54,6 +71,9 @@ function resolveInitialView(): 'merchant' | 'storefront' | 'owner' {
 function AppContent() {
   const { currentStore, isSupabaseMode, isLoading, currentSubdomain } = useAuth();
   const [initialSlug, setInitialSlug] = useState<string | null>(() => getInitialSlugFromUrl());
+  const [confirmOrderToken, setConfirmOrderToken] = useState<string | null>(() =>
+    extractOrderConfirmTokenFromUrl()
+  );
   const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner'>(() =>
     resolveInitialView()
   );
@@ -86,6 +106,7 @@ function AppContent() {
 
   useEffect(() => {
     const onPopState = () => {
+      setConfirmOrderToken(extractOrderConfirmTokenFromUrl());
       const view = resolveInitialView();
       if (view === 'storefront') {
         setInitialSlug(getInitialSlugFromUrl());
@@ -110,11 +131,14 @@ function AppContent() {
   }
 
   const handleGoToStorefront = (slug?: string) => {
+    setConfirmOrderToken(null);
     setInitialSlug(slug || null);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('banana');
       url.searchParams.delete('owner');
+      url.searchParams.delete('confirm_order');
+      url.searchParams.delete('token');
       url.searchParams.delete('shop');
       url.searchParams.delete('view');
       url.searchParams.delete('p');
@@ -136,6 +160,15 @@ function AppContent() {
     setCurrentView('storefront');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  if (confirmOrderToken) {
+    return (
+      <OrderConfirmPage
+        token={confirmOrderToken}
+        onReturnToStore={() => handleGoToStorefront()}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">

@@ -1498,19 +1498,136 @@ export function triggerAutoOrderWhatsApp(params: {
   total: number;
   wilayaName: string;
   commune: string;
+  deliveryType?: 'home' | 'stop';
+  paymentMethod?: 'cod' | 'chargily' | 'baridimob';
+  baseOrigin?: string;
 }): void {
   if (!params.storeId || typeof fetch === 'undefined') return;
   void fetch('/api/integrations/order-whatsapp-hook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params)
+    body: JSON.stringify({
+      ...params,
+      baseOrigin:
+        params.baseOrigin || (typeof window !== 'undefined' ? window.location.origin : '')
+    })
   }).catch(() => {});
+}
+
+export interface OrderConfirmationSummary {
+  orderNumber: string;
+  storeName: string;
+  customerName: string;
+  wilayaName: string;
+  commune: string;
+  deliveryType: 'home' | 'stop';
+  bundleDetails: string;
+  total: number;
+  paymentMethod: 'cod' | 'chargily' | 'baridimob';
+  status: 'pending' | 'confirmed' | 'cancelled';
+  channel?: 'web_link' | 'whatsapp_button';
+  createdAt?: string;
+  decidedAt?: string;
+  isPreview?: boolean;
+}
+
+export async function fetchOrderConfirmationDetails(token: string): Promise<{
+  ok: boolean;
+  order?: OrderConfirmationSummary;
+  message?: string;
+}> {
+  try {
+    const res = await fetch(
+      `/api/orders/confirmation-details?token=${encodeURIComponent(token)}`,
+      { method: 'GET' }
+    );
+    const data = await res.json().catch(() => null);
+    if (!data) return { ok: false, message: 'تعذر تحميل تفاصيل الطلبية' };
+    return data;
+  } catch {
+    return { ok: false, message: 'تعذر الاتصال بالخادم حالياً' };
+  }
+}
+
+export async function submitCustomerOrderDecision(
+  token: string,
+  decision: 'confirm' | 'cancel'
+): Promise<{
+  ok: boolean;
+  alreadyDecided?: boolean;
+  alertsSent?: number;
+  order?: OrderConfirmationSummary;
+  message?: string;
+}> {
+  try {
+    const res = await fetch('/api/orders/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, decision })
+    });
+    const data = await res.json().catch(() => null);
+    if (!data) return { ok: false, message: 'تعذر معالجة طلب التأكيد' };
+    return data;
+  } catch {
+    return { ok: false, message: 'تعذر الاتصال بالخادم حالياً' };
+  }
+}
+
+export async function getStoreOrderConfirmations(storeId: string): Promise<
+  Record<
+    string,
+    {
+      orderNumber: string;
+      status: 'pending' | 'confirmed' | 'cancelled';
+      channel?: 'web_link' | 'whatsapp_button';
+      decidedAt?: string;
+      confirmUrl: string;
+    }
+  >
+> {
+  if (!storeId || typeof fetch === 'undefined') return {};
+  try {
+    const res = await fetch(
+      `/api/orders/confirmations?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'GET' }
+    );
+    const data = await res.json().catch(() => null);
+    return data?.ok && data?.confirmations ? data.confirmations : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function createPreviewConfirmationLink(params: {
+  storeId: string;
+  storeName: string;
+}): Promise<{ ok: boolean; orderNumber?: string; confirmUrl?: string; message?: string }> {
+  try {
+    const res = await fetch('/api/orders/confirmation-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...params,
+        baseOrigin: typeof window !== 'undefined' ? window.location.origin : ''
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (!data) return { ok: false, message: 'تعذر إنشاء رابط التجربة' };
+    return data;
+  } catch {
+    return { ok: false, message: 'تعذر الاتصال بالخادم' };
+  }
 }
 
 export function triggerMerchantOrderAlert(params: {
   storeId: string;
   storeName: string;
-  eventType: 'new_order' | 'payment_received' | 'abandoned_order';
+  eventType:
+    | 'new_order'
+    | 'payment_received'
+    | 'abandoned_order'
+    | 'customer_confirmed'
+    | 'customer_cancelled';
   dedupeKey?: string;
   orderNumber?: string;
   customerName?: string;

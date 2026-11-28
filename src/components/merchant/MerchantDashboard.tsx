@@ -41,7 +41,8 @@ import {
   trackCourierParcel,
   sendWhatsAppViaApi,
   buildAutoOrderTextMessage,
-  COURIER_PROVIDER_INFO
+  COURIER_PROVIDER_INFO,
+  getStoreOrderConfirmations
 } from '../../services/integrations';
 import {
   LayoutDashboard,
@@ -427,24 +428,71 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     setIsDataLoading(true);
     setLoadError(null);
     try {
-      const [loadedPages, loadedOrders, apiRes, abandonedRes, paymentLedger] = await Promise.all([
+      const [
+        loadedPages,
+        loadedOrders,
+        apiRes,
+        abandonedRes,
+        paymentLedger,
+        confirmLedger
+      ] = await Promise.all([
         storage.getLandingPages(store.id),
         storage.getOrders(store.id),
         storage.getStoreApiConfig(store),
         storage.getAbandonedOrders(store.id),
-        platformApi.getStorePaymentsLedger(store.id)
+        platformApi.getStorePaymentsLedger(store.id),
+        getStoreOrderConfirmations(store.id)
       ]);
+      const ordersNeedingStatusPersist: Array<{
+        id: string;
+        nextStatus: 'confirmed' | 'cancelled';
+        note: string;
+      }> = [];
       const mergedOrders = loadedOrders.map(ord => {
-        const rec = paymentLedger[ord.orderNumber.toUpperCase()];
-        if (!rec) return ord;
-        return {
-          ...ord,
-          paymentMethod: rec.paymentMethod || ord.paymentMethod,
-          paymentStatus: rec.paymentStatus || ord.paymentStatus,
-          paymentReference: rec.transactionRef || rec.checkoutId || ord.paymentReference,
-          paymentReceiptUrl: rec.receiptImageUrl || ord.paymentReceiptUrl
-        };
+        const key = ord.orderNumber.toUpperCase();
+        const rec = paymentLedger[key];
+        const conf = confirmLedger[key];
+        let nextOrder = ord;
+        if (rec) {
+          nextOrder = {
+            ...nextOrder,
+            paymentMethod: rec.paymentMethod || nextOrder.paymentMethod,
+            paymentStatus: rec.paymentStatus || nextOrder.paymentStatus,
+            paymentReference: rec.transactionRef || rec.checkoutId || nextOrder.paymentReference,
+            paymentReceiptUrl: rec.receiptImageUrl || nextOrder.paymentReceiptUrl
+          };
+        }
+        if (conf) {
+          const isSelfDecided = conf.status === 'confirmed' || conf.status === 'cancelled';
+          const shouldAdvanceStatus = isSelfDecided && nextOrder.status === 'new';
+          if (shouldAdvanceStatus) {
+            const channelNote =
+              conf.channel === 'whatsapp_button'
+                ? 'تم التحديث تلقائياً عبر زر واتساب من الزبون'
+                : 'تم التحديث تلقائياً عبر رابط التأكيد من الزبون';
+            ordersNeedingStatusPersist.push({
+              id: nextOrder.id,
+              nextStatus: conf.status as 'confirmed' | 'cancelled',
+              note: channelNote
+            });
+          }
+          nextOrder = {
+            ...nextOrder,
+            status: shouldAdvanceStatus
+              ? (conf.status as 'confirmed' | 'cancelled')
+              : nextOrder.status,
+            customerConfirmedAt: isSelfDecided ? conf.decidedAt : nextOrder.customerConfirmedAt,
+            customerConfirmChannel: isSelfDecided ? conf.channel : nextOrder.customerConfirmChannel,
+            customerConfirmUrl: conf.confirmUrl || nextOrder.customerConfirmUrl
+          };
+        }
+        return nextOrder;
       });
+      if (ordersNeedingStatusPersist.length > 0) {
+        ordersNeedingStatusPersist.forEach(item => {
+          void storage.updateOrderStatus(item.id, item.nextStatus, item.note).catch(() => {});
+        });
+      }
       setLandingPages(loadedPages);
       setOrders(mergedOrders);
       setApiConfig(apiRes.config);
