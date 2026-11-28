@@ -47,9 +47,14 @@ async function apiJson<T = any>(
   return data as T;
 }
 
+export type PlatformPersistenceMode = 'supabase' | 'env' | 'local_ephemeral';
+
 export interface OwnerOverviewResponse {
   ok: boolean;
   message?: string;
+  persistenceMode?: PlatformPersistenceMode;
+  hasDatabasePersistence?: boolean;
+  usesEnvOverride?: boolean;
   summary?: {
     totalStores: number;
     activeStores: number;
@@ -72,6 +77,8 @@ export const platformApi = {
     configured?: boolean;
     needsSetup?: boolean;
     usesEnvOverride?: boolean;
+    persistenceMode?: PlatformPersistenceMode;
+    hasDatabasePersistence?: boolean;
     ownerEmailHint?: string;
   }> {
     try {
@@ -81,10 +88,31 @@ export const platformApi = {
     }
   },
 
+  async checkOwnerSession(): Promise<{
+    ok: boolean;
+    owner?: { email: string; name: string };
+    usesEnvOverride?: boolean;
+    persistenceMode?: PlatformPersistenceMode;
+    hasDatabasePersistence?: boolean;
+  }> {
+    if (!ownerBearerToken) return { ok: false };
+    try {
+      const res = await apiJson<any>('/api/owner/session', { method: 'GET' }, 'owner');
+      if (!res.ok) {
+        ownerBearerToken = null;
+      }
+      return res;
+    } catch {
+      return { ok: false };
+    }
+  },
+
   async claimOwnerPassword(email: string, password: string): Promise<{
     ok: boolean;
     token?: string;
     owner?: { email: string; name: string };
+    persistenceMode?: PlatformPersistenceMode;
+    hasDatabasePersistence?: boolean;
     message?: string;
   }> {
     const res = await apiJson<any>('/api/owner/claim', {
@@ -101,6 +129,8 @@ export const platformApi = {
     ok: boolean;
     token?: string;
     owner?: { email: string; name: string };
+    persistenceMode?: PlatformPersistenceMode;
+    hasDatabasePersistence?: boolean;
     needsSetup?: boolean;
     message?: string;
   }> {
@@ -108,6 +138,30 @@ export const platformApi = {
       method: 'POST',
       body: JSON.stringify({ email, password })
     });
+    if (res.ok && res.token) {
+      ownerBearerToken = res.token;
+    }
+    return res;
+  },
+
+  async changeOwnerPassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+    newEmail?: string;
+  }): Promise<{
+    ok: boolean;
+    token?: string;
+    owner?: { email: string; name: string };
+    message?: string;
+  }> {
+    const res = await apiJson<any>(
+      '/api/owner/change-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      'owner'
+    );
     if (res.ok && res.token) {
       ownerBearerToken = res.token;
     }

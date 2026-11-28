@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { platformApi, OwnerOverviewResponse } from '../../services/platformApi';
+import {
+  platformApi,
+  getOwnerToken,
+  OwnerOverviewResponse,
+  PlatformPersistenceMode
+} from '../../services/platformApi';
 import { formatDZD } from '../../data/wilayas';
 import { DEFAULT_PLATFORM_PLANS, formatLimitLabel, resolvePlanById } from '../../data/plans';
 import type { Plan, PlatformPaymentSettings, PlatformStoreOverview, SubscriptionRequest } from '../../types';
@@ -15,15 +20,17 @@ import {
   Ban,
   CheckCircle2,
   XCircle,
-  ExternalLink,
   AlertCircle,
+  AlertTriangle,
   Loader2,
   Eye,
   X,
   Lock,
   Mail,
   CreditCard,
-  ArrowRight
+  ArrowRight,
+  Database,
+  KeyRound
 } from 'lucide-react';
 
 interface Props {
@@ -45,6 +52,7 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
   const [authStatusLoading, setAuthStatusLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [usesEnvOverride, setUsesEnvOverride] = useState(false);
+  const [persistenceMode, setPersistenceMode] = useState<PlatformPersistenceMode>('local_ephemeral');
   const [ownerEmailHint, setOwnerEmailHint] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState('');
@@ -55,6 +63,13 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  // Change password form state
+  const [currentPwdInput, setCurrentPwdInput] = useState('');
+  const [newPwdInput, setNewPwdInput] = useState('');
+  const [confirmNewPwdInput, setConfirmNewPwdInput] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [pwdError, setPwdError] = useState<string | null>(null);
 
   // Dashboard data
   const [activeTab, setActiveTab] = useState<OwnerTab>('stores');
@@ -113,6 +128,8 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
         return;
       }
       setOverview(res);
+      if (res.persistenceMode) setPersistenceMode(res.persistenceMode);
+      if (typeof res.usesEnvOverride === 'boolean') setUsesEnvOverride(res.usesEnvOverride);
       const nextDrafts: Record<string, Plan> = {};
       (res.plans || DEFAULT_PLATFORM_PLANS).forEach(p => {
         nextDrafts[p.id] = { ...p };
@@ -136,17 +153,35 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       if (!mounted) return;
       setNeedsSetup(Boolean(status.needsSetup));
       setUsesEnvOverride(Boolean(status.usesEnvOverride));
+      if (status.persistenceMode) {
+        setPersistenceMode(status.persistenceMode);
+      }
       setOwnerEmailHint(status.ownerEmailHint || '');
       if (status.ownerEmailHint) {
         setEmailInput(status.ownerEmailHint);
       }
+
+      // Restore active in-memory owner session seamlessly when switching back to /owner
+      if (getOwnerToken()) {
+        const sessionRes = await platformApi.checkOwnerSession();
+        if (!mounted) return;
+        if (sessionRes.ok && sessionRes.owner) {
+          setIsAuthenticated(true);
+          setOwnerEmail(sessionRes.owner.email);
+          if (sessionRes.persistenceMode) setPersistenceMode(sessionRes.persistenceMode);
+          setAuthStatusLoading(false);
+          void loadOverview();
+          return;
+        }
+      }
+
       setAuthStatusLoading(false);
     }
     init();
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [loadOverview]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +208,7 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
         setAuthError(res.message || 'تعذر إعداد حساب مالك المنصة');
         return;
       }
+      if (res.persistenceMode) setPersistenceMode(res.persistenceMode);
       setNeedsSetup(false);
       setIsAuthenticated(true);
       setOwnerEmail(res.owner?.email || cleanEmail);
@@ -190,10 +226,42 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       setAuthError(res.message || 'بيانات الدخول غير صحيحة');
       return;
     }
+    if (res.persistenceMode) setPersistenceMode(res.persistenceMode);
     setIsAuthenticated(true);
     setOwnerEmail(res.owner?.email || cleanEmail);
     setPasswordInput('');
     void loadOverview();
+  };
+
+  const handleChangeOwnerPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdError(null);
+    if (!currentPwdInput) {
+      setPwdError('يرجى إدخال كلمة المرور الحالية');
+      return;
+    }
+    if (newPwdInput.length < 8) {
+      setPwdError('يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل');
+      return;
+    }
+    if (newPwdInput !== confirmNewPwdInput) {
+      setPwdError('تأكيد كلمة المرور الجديدة غير متطابق');
+      return;
+    }
+    setChangingPwd(true);
+    const res = await platformApi.changeOwnerPassword({
+      currentPassword: currentPwdInput,
+      newPassword: newPwdInput
+    });
+    setChangingPwd(false);
+    if (!res.ok) {
+      setPwdError(res.message || 'تعذر تحديث كلمة المرور');
+      return;
+    }
+    setCurrentPwdInput('');
+    setNewPwdInput('');
+    setConfirmNewPwdInput('');
+    showToast('تم تحديث كلمة مرور مالك المنصة بنجاح');
   };
 
   const handleLogout = async () => {
@@ -452,10 +520,20 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
             </button>
           </form>
 
-          {usesEnvOverride && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-              المصادقة مرتبطة حالياً بمتغيرات البيئة السرية على الخادم.
+          {usesEnvOverride ? (
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+              المصادقة مُثبّتة بشكل دائم عبر متغيرات الأسرار في الخادم.
             </p>
+          ) : persistenceMode === 'supabase' ? (
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-400 pt-2 border-t border-slate-100 dark:border-slate-800">
+              بيانات حساب المالك محفوظة بشكل دائم في قاعدة البيانات السحابية.
+            </p>
+          ) : (
+            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-[11px] leading-relaxed text-amber-800 dark:text-amber-300">
+              <strong>ملاحظة حول بيئة المعاينة المؤقتة:</strong> لتثبيت حساب المالك نهائياً بعد إعادة تشغيل الخادم، أضف{' '}
+              <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_EMAIL</code> و{' '}
+              <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_PASSWORD</code> في إعدادات الأسرار (Secrets)، أو اربط قاعدة بيانات Supabase.
+            </div>
           )}
         </main>
 
@@ -626,6 +704,22 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
         </div>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-6">
+          {persistenceMode === 'local_ephemeral' && (
+            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1 leading-relaxed">
+                <div className="font-bold">المنصة تعمل حالياً بوضع تخزين معاينة مؤقت</div>
+                <p className="text-amber-800 dark:text-amber-300/90">
+                  تبقى جلستك محفوظة طوال عمل الخادم، لكن عند إعادة تشغيل الخادم السحابي قد تُمسح الملفات المحلية. للحفظ الدائم 100%: أضف{' '}
+                  <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_EMAIL</code> و{' '}
+                  <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_PASSWORD</code> في إعدادات الأسرار (Secrets)، أو فعّل ربط قاعدة بيانات Supabase (
+                  <code className="font-mono font-bold" dir="ltr">VITE_SUPABASE_URL</code> و{' '}
+                  <code className="font-mono font-bold" dir="ltr">SUPABASE_SERVICE_ROLE_KEY</code>).
+                </p>
+              </div>
+            </div>
+          )}
+
           {dataError && (
             <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3">
               <span>{dataError}</span>
@@ -1117,6 +1211,111 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
                     </div>
                   );
                 })}
+              </section>
+
+              {/* Owner Account Security & Persistence Card */}
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                      <span>أمان وحفظ حساب مالك المنصة</span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      حالة الحفظ الدائم للبيانات وإدارة كلمة مرور مالك المنصة.
+                    </p>
+                  </div>
+                  <div
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                      persistenceMode === 'supabase'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900'
+                        : persistenceMode === 'env'
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-900'
+                        : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900'
+                    }`}
+                  >
+                    <Database className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {persistenceMode === 'supabase'
+                        ? 'حفظ دائم عبر قاعدة بيانات Supabase'
+                        : persistenceMode === 'env'
+                        ? 'حساب المالك مُثبّت عبر أسرار الخادم'
+                        : 'تخزين معاينة مؤقت (يُمسح عند إعادة التشغيل)'}
+                    </span>
+                  </div>
+                </div>
+
+                {usesEnvOverride ? (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    بريد وكلمة مرور المالك مُثبّتان بشكل دائم عبر متغيرات الأسرار (
+                    <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_EMAIL</code> و{' '}
+                    <code className="font-mono font-bold" dir="ltr">PLATFORM_OWNER_PASSWORD</code>). لتغييرهما قم بتحديث القيم من لوحة الأسرار ثم أعد تشغيل الخادم.
+                  </p>
+                ) : (
+                  <form
+                    onSubmit={handleChangeOwnerPassword}
+                    className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800"
+                  >
+                    {pwdError && (
+                      <div className="md:col-span-3 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs">
+                        {pwdError}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        كلمة المرور الحالية
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        dir="ltr"
+                        value={currentPwdInput}
+                        onChange={e => setCurrentPwdInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        كلمة المرور الجديدة (8 أحرف فأكثر)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        dir="ltr"
+                        value={newPwdInput}
+                        onChange={e => setNewPwdInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        تأكيد كلمة المرور الجديدة
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        dir="ltr"
+                        value={confirmNewPwdInput}
+                        onChange={e => setConfirmNewPwdInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div className="md:col-span-3 flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={changingPwd}
+                        className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      >
+                        {changingPwd ? 'جارٍ التحديث...' : 'تحديث كلمة مرور المالك'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </section>
             </div>
           )}

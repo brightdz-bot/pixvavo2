@@ -103,6 +103,7 @@ export function createGlobalApiRateLimiter() {
     if (
       req.path === '/api/owner/login' ||
       req.path === '/api/owner/claim' ||
+      req.path === '/api/owner/change-password' ||
       req.path === '/api/team/login'
     ) {
       bucketKey = `auth:${ip}`;
@@ -274,14 +275,9 @@ function loadPlatformState(): PersistedPlatformState {
 
 const platformState: PersistedPlatformState = loadPlatformState();
 
-function persistPlatformState() {
-  try {
-    platformState.processedChargilyEvents = platformState.processedChargilyEvents.slice(-500);
-    fs.writeFileSync(PLATFORM_STATE_PATH, JSON.stringify(platformState, null, 2), 'utf8');
-  } catch {
-    // non-fatal
-  }
-}
+let supabaseHydrationDone = false;
+let supabaseHydrationPromise: Promise<void> | null = null;
+let supabasePlatformSyncHealthy: boolean | null = null;
 
 function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<string, string> } | null {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
@@ -299,6 +295,150 @@ function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<st
       Accept: 'application/json'
     }
   };
+}
+
+function mergeHydratedPlatformState(parsed: Partial<PersistedPlatformState>) {
+  if (!parsed || typeof parsed !== 'object') return;
+  if (
+    parsed.ownerCredential &&
+    typeof parsed.ownerCredential.email === 'string' &&
+    typeof parsed.ownerCredential.passwordHash === 'string' &&
+    parsed.ownerCredential.passwordHash.startsWith('scrypt:')
+  ) {
+    platformState.ownerCredential = {
+      email: parsed.ownerCredential.email.trim().toLowerCase(),
+      passwordHash: parsed.ownerCredential.passwordHash,
+      claimedAt: parsed.ownerCredential.claimedAt || new Date().toISOString()
+    };
+  }
+  if (Array.isArray(parsed.plans) && parsed.plans.length > 0) {
+    platformState.plans = parsed.plans;
+  }
+  if (parsed.paymentSettings && typeof parsed.paymentSettings === 'object') {
+    platformState.paymentSettings = {
+      ...platformState.paymentSettings,
+      ...parsed.paymentSettings,
+      chargilyEnabled: Boolean((process.env.PLATFORM_CHARGILY_SECRET_KEY || '').trim())
+    };
+  }
+  if (parsed.stores && typeof parsed.stores === 'object') {
+    platformState.stores = {
+      ...parsed.stores,
+      ...platformState.stores
+    };
+  }
+  if (Array.isArray(parsed.subscriptionRequests) && parsed.subscriptionRequests.length > 0) {
+    platformState.subscriptionRequests = parsed.subscriptionRequests;
+  }
+  if (Array.isArray(parsed.teamMembers) && parsed.teamMembers.length > 0) {
+    platformState.teamMembers = parsed.teamMembers;
+  }
+  if (parsed.orderPayments && typeof parsed.orderPayments === 'object') {
+    platformState.orderPayments = {
+      ...parsed.orderPayments,
+      ...platformState.orderPayments
+    };
+  }
+  if (Array.isArray(parsed.processedChargilyEvents)) {
+    const merged = new Set([
+      ...parsed.processedChargilyEvents,
+      ...platformState.processedChargilyEvents
+    ]);
+    platformState.processedChargilyEvents = Array.from(merged).slice(-500);
+  }
+}
+
+function writeLocalPlatformStateMirror() {
+  try {
+    platformState.processedChargilyEvents = platformState.processedChargilyEvents.slice(-500);
+    fs.writeFileSync(PLATFORM_STATE_PATH, JSON.stringify(platformState, null, 2), 'utf8');
+  } catch {
+    // non-fatal on read-only or ephemeral filesystems
+  }
+}
+
+async function syncPlatformStateToSupabase(): Promise<boolean> {
+  const creds = getSupabaseAdminCreds();
+  if (!creds) return false;
+  try {
+    const res = await fetch(`${creds.url}/rest/v1/platform_settings?on_conflict=key`, {
+      method: 'POST',
+      headers: {
+        ...creds.headers,
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify({
+        key: 'platform_state',
+        value: platformState,
+        updated_at: new Date().toISOString()
+      })
+    });
+    supabasePlatformSyncHealthy = res.ok;
+    return res.ok;
+  } catch {
+    supabasePlatformSyncHealthy = false;
+    return false;
+  }
+}
+
+async function ensurePlatformStateHydrated(): Promise<void> {
+  if (supabaseHydrationDone) return;
+  const creds = getSupabaseAdminCreds();
+  if (!creds) {
+    supabaseHydrationDone = true;
+    return;
+  }
+  if (!supabaseHydrationPromise) {
+    supabaseHydrationPromise = (async () => {
+      try {
+        const res = await fetch(
+          `${creds.url}/rest/v1/platform_settings?key=eq.platform_state&select=value&limit=1`,
+          { headers: creds.headers }
+        );
+        if (res.ok) {
+          supabasePlatformSyncHealthy = true;
+          const rows = (await res.json()) as Array<{ value?: Partial<PersistedPlatformState> }>;
+          if (Array.isArray(rows) && rows[0]?.value && typeof rows[0].value === 'object') {
+            mergeHydratedPlatformState(rows[0].value);
+            writeLocalPlatformStateMirror();
+          }
+        } else {
+          supabasePlatformSyncHealthy = false;
+        }
+      } catch {
+        supabasePlatformSyncHealthy = false;
+      } finally {
+        supabaseHydrationDone = true;
+      }
+    })();
+  }
+  await supabaseHydrationPromise;
+}
+
+function persistPlatformState() {
+  writeLocalPlatformStateMirror();
+  void syncPlatformStateToSupabase();
+}
+
+async function persistPlatformStateAsync(): Promise<boolean> {
+  writeLocalPlatformStateMirror();
+  return syncPlatformStateToSupabase();
+}
+
+function getPersistenceInfo(): {
+  persistenceMode: 'supabase' | 'env' | 'local_ephemeral';
+  hasDatabasePersistence: boolean;
+  usesEnvOverride: boolean;
+} {
+  const usesEnvOverride = (process.env.PLATFORM_OWNER_PASSWORD || '').trim().length > 0;
+  const hasDatabasePersistence =
+    Boolean(getSupabaseAdminCreds()) && supabasePlatformSyncHealthy !== false;
+  const persistenceMode: 'supabase' | 'env' | 'local_ephemeral' = hasDatabasePersistence
+    ? 'supabase'
+    : usesEnvOverride
+    ? 'env'
+    : 'local_ephemeral';
+  return { persistenceMode, hasDatabasePersistence, usesEnvOverride };
 }
 
 async function syncStoreStatusToSupabase(
@@ -621,6 +761,12 @@ export function mountPlatformRoutes(
   app: Express,
   configGetter: PlatformStoreConfigGetter
 ) {
+  // Hydrate persistent platform state (owner hash, plans, billing settings) from Supabase once on cold start
+  app.use(['/api/owner', '/api/billing', '/api/team', '/api/payments'], async (_req, _res, next) => {
+    await ensurePlatformStateHydrated();
+    next();
+  });
+
   // =========================================================================
   // 1. PLATFORM OWNER AUTHENTICATION & CONTROL CENTER (/api/owner/*)
   // =========================================================================
@@ -629,18 +775,36 @@ export function mountPlatformRoutes(
     const envEmail = (process.env.PLATFORM_OWNER_EMAIL || '').trim().toLowerCase();
     const hasEnvOwner = envPassword.length > 0;
     const hasClaimedOwner = Boolean(platformState.ownerCredential?.passwordHash);
+    const { persistenceMode, hasDatabasePersistence } = getPersistenceInfo();
     res.json({
       ok: true,
       configured: hasEnvOwner || hasClaimedOwner,
       needsSetup: !hasEnvOwner && !hasClaimedOwner,
       usesEnvOverride: hasEnvOwner,
+      persistenceMode,
+      hasDatabasePersistence,
       ownerEmailHint: hasEnvOwner
         ? envEmail || 'owner@platform.dz'
         : platformState.ownerCredential?.email || ''
     });
   });
 
-  app.post('/api/owner/claim', (req: Request, res: Response) => {
+  app.get('/api/owner/session', requireOwnerAuth, (req: Request, res: Response) => {
+    const ownerSession = (req as any).ownerSession as SessionPayload;
+    const { persistenceMode, hasDatabasePersistence, usesEnvOverride } = getPersistenceInfo();
+    res.json({
+      ok: true,
+      owner: {
+        email: ownerSession.email,
+        name: ownerSession.name
+      },
+      usesEnvOverride,
+      persistenceMode,
+      hasDatabasePersistence
+    });
+  });
+
+  app.post('/api/owner/claim', async (req: Request, res: Response) => {
     const envPassword = (process.env.PLATFORM_OWNER_PASSWORD || '').trim();
     if (envPassword.length > 0 || platformState.ownerCredential?.passwordHash) {
       res.status(409).json({
@@ -670,7 +834,7 @@ export function mountPlatformRoutes(
       passwordHash: hashPasswordScrypt(password),
       claimedAt: new Date().toISOString()
     };
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     const token = issueSignedToken({
       kind: 'owner',
@@ -678,11 +842,14 @@ export function mountPlatformRoutes(
       email,
       name: 'مالك المنصة'
     });
+    const { persistenceMode, hasDatabasePersistence } = getPersistenceInfo();
 
     res.json({
       ok: true,
       token,
-      owner: { email, name: 'مالك المنصة' }
+      owner: { email, name: 'مالك المنصة' },
+      persistenceMode,
+      hasDatabasePersistence
     });
   });
 
@@ -730,11 +897,77 @@ export function mountPlatformRoutes(
       email: resolvedEmail,
       name: 'مالك المنصة'
     });
+    const { persistenceMode, hasDatabasePersistence } = getPersistenceInfo();
 
     res.json({
       ok: true,
       token,
-      owner: { email: resolvedEmail, name: 'مالك المنصة' }
+      owner: { email: resolvedEmail, name: 'مالك المنصة' },
+      persistenceMode,
+      hasDatabasePersistence
+    });
+  });
+
+  app.post('/api/owner/change-password', requireOwnerAuth, async (req: Request, res: Response) => {
+    const envPassword = (process.env.PLATFORM_OWNER_PASSWORD || '').trim();
+    if (envPassword.length > 0) {
+      res.status(400).json({
+        ok: false,
+        message: 'حساب المالك مُثبّت عبر متغيرات الأسرار في الخادم (PLATFORM_OWNER_PASSWORD). لتغيير كلمة المرور، حدّثها من إعدادات الأسرار.'
+      });
+      return;
+    }
+
+    if (!platformState.ownerCredential?.passwordHash) {
+      res.status(400).json({ ok: false, message: 'لم يتم العثور على بيانات حساب المالك المحفوظة' });
+      return;
+    }
+
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+    const requestedEmail = String(req.body?.newEmail || '').trim().toLowerCase();
+
+    if (!currentPassword || !verifyPasswordScrypt(currentPassword, platformState.ownerCredential.passwordHash)) {
+      res.status(401).json({ ok: false, message: 'كلمة المرور الحالية غير صحيحة' });
+      return;
+    }
+    if (newPassword.length < 8) {
+      res.status(400).json({
+        ok: false,
+        message: 'يجب أن تتكون كلمة المرور الجديدة من 8 أحرف على الأقل'
+      });
+      return;
+    }
+
+    const nextEmail = requestedEmail || platformState.ownerCredential.email;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+      res.status(400).json({ ok: false, message: 'يرجى إدخال بريد إلكتروني صحيح' });
+      return;
+    }
+
+    platformState.ownerCredential = {
+      email: nextEmail,
+      passwordHash: hashPasswordScrypt(newPassword),
+      claimedAt: platformState.ownerCredential.claimedAt || new Date().toISOString()
+    };
+    await persistPlatformStateAsync();
+
+    // Rotate active session token
+    const oldHeader = String(req.headers.authorization || '').trim();
+    const oldToken = oldHeader.startsWith('Bearer ') ? oldHeader.slice(7).trim() : '';
+    if (oldToken) revokedTokens.add(oldToken);
+
+    const token = issueSignedToken({
+      kind: 'owner',
+      sub: 'platform-owner',
+      email: nextEmail,
+      name: 'مالك المنصة'
+    });
+
+    res.json({
+      ok: true,
+      token,
+      owner: { email: nextEmail, name: 'مالك المنصة' }
     });
   });
 
@@ -754,8 +987,13 @@ export function mountPlatformRoutes(
       .filter(s => s.status === 'active')
       .reduce((sum, s) => sum + (planPriceById.get(s.planId) || 0), 0);
 
+    const { persistenceMode, hasDatabasePersistence, usesEnvOverride } = getPersistenceInfo();
+
     res.json({
       ok: true,
+      persistenceMode,
+      hasDatabasePersistence,
+      usesEnvOverride,
       summary: {
         totalStores: stores.length,
         activeStores: stores.filter(s => s.status === 'active').length,
@@ -909,7 +1147,7 @@ export function mountPlatformRoutes(
     }
   );
 
-  app.post('/api/owner/plans/:planId', requireOwnerAuth, (req: Request, res: Response) => {
+  app.post('/api/owner/plans/:planId', requireOwnerAuth, async (req: Request, res: Response) => {
     const planId = String(req.params.planId || '').trim();
     const plan = platformState.plans.find(p => p.id === planId);
     if (!plan) {
@@ -941,19 +1179,19 @@ export function mountPlatformRoutes(
     plan.maxMonthlyOrders = maxMonthlyOrders;
     plan.maxTeamMembers = maxTeamMembers;
     plan.allowOnlinePayment = allowOnlinePayment;
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     res.json({ ok: true, plan });
   });
 
-  app.post('/api/owner/billing-settings', requireOwnerAuth, (req: Request, res: Response) => {
+  app.post('/api/owner/billing-settings', requireOwnerAuth, async (req: Request, res: Response) => {
     platformState.paymentSettings = {
       baridimobRip: String(req.body?.baridimobRip || '').trim().slice(0, 60),
       baridimobAccountName: String(req.body?.baridimobAccountName || '').trim().slice(0, 120),
       baridimobInstructions: String(req.body?.baridimobInstructions || '').trim().slice(0, 500),
       chargilyEnabled: Boolean((process.env.PLATFORM_CHARGILY_SECRET_KEY || '').trim())
     };
-    persistPlatformState();
+    await persistPlatformStateAsync();
     res.json({ ok: true, paymentSettings: platformState.paymentSettings });
   });
 

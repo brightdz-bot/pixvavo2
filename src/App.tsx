@@ -114,6 +114,7 @@ function AppContent() {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('banana');
+      url.searchParams.delete('owner');
       url.searchParams.delete('shop');
       url.searchParams.delete('view');
       url.searchParams.delete('p');
