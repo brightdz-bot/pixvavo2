@@ -279,12 +279,14 @@ const platformState: PersistedPlatformState = loadPlatformState();
 let supabaseHydrationDone = false;
 let supabaseHydrationPromise: Promise<void> | null = null;
 let supabasePlatformSyncHealthy: boolean | null = null;
+let lastSupabaseHydrationAttemptMs = 0;
 
 function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<string, string> } | null {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
     .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
   if (!url || !key) return null;
   return {
     url,
@@ -383,13 +385,16 @@ async function syncPlatformStateToSupabase(): Promise<boolean> {
 }
 
 async function ensurePlatformStateHydrated(): Promise<void> {
-  if (supabaseHydrationDone) return;
   const creds = getSupabaseAdminCreds();
   if (!creds) {
     supabaseHydrationDone = true;
     return;
   }
+  if (supabaseHydrationDone && supabasePlatformSyncHealthy === true) return;
+  const now = Date.now();
+  if (supabaseHydrationDone && now - lastSupabaseHydrationAttemptMs < 15_000) return;
   if (!supabaseHydrationPromise) {
+    lastSupabaseHydrationAttemptMs = now;
     supabaseHydrationPromise = (async () => {
       try {
         const res = await fetch(
@@ -410,6 +415,7 @@ async function ensurePlatformStateHydrated(): Promise<void> {
         supabasePlatformSyncHealthy = false;
       } finally {
         supabaseHydrationDone = true;
+        supabaseHydrationPromise = null;
       }
     })();
   }

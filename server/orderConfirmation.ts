@@ -269,8 +269,9 @@ async function syncOrderStatusToSupabase(
 ): Promise<void> {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
     .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!url || !key || !uuidRe.test(storeId)) return;
 
