@@ -138,4 +138,10 @@ CREATE POLICY platform_settings_admin ON public.platform_settings
     USING (public.is_admin())
     WITH CHECK (public.is_admin());
 
+-- Ensure service_role always has explicit schema/table privileges (required on newer Supabase projects)
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+
 COMMIT;

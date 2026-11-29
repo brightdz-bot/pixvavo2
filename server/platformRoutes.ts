@@ -280,19 +280,71 @@ let supabaseHydrationDone = false;
 let supabaseHydrationPromise: Promise<void> | null = null;
 let supabasePlatformSyncHealthy: boolean | null = null;
 let lastSupabaseHydrationAttemptMs = 0;
+let lastSupabaseSyncIssue: string | null = null;
 
-function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<string, string> } | null {
-  const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
-    .trim()
-    .replace(/^['"]|['"]$/g, '')
-    .trim()
-    .replace(/\/rest\/v1\/?$/i, '')
-    .replace(/\/+$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '')
+function cleanEnvValue(raw?: string): string {
+  return String(raw || '')
     .trim()
     .replace(/^['"]|['"]$/g, '')
     .trim();
-  if (!url || !key) return null;
+}
+
+function classifyServiceKeyFormat(key: string): { kind: string; issue: string | null } {
+  if (!key) return { kind: 'empty', issue: 'missing_service_key' };
+  if (key.startsWith('sb_publishable_')) {
+    return { kind: 'sb_publishable', issue: 'publishable_key_used_as_service_key' };
+  }
+  if (key.startsWith('sb_secret_')) {
+    return { kind: 'sb_secret', issue: null };
+  }
+  if (key.startsWith('eyJ')) {
+    const parts = key.split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+          role?: string;
+        };
+        const role = String(payload?.role || 'unknown');
+        if (role !== 'service_role') {
+          return { kind: `jwt_${role}`, issue: `jwt_role_${role}_not_service_role` };
+        }
+        return { kind: 'jwt_service_role', issue: null };
+      } catch {
+        return { kind: 'malformed_jwt', issue: 'malformed_jwt_service_key' };
+      }
+    }
+    return { kind: 'truncated_jwt', issue: 'malformed_jwt_service_key' };
+  }
+  return { kind: 'unknown_format', issue: 'unrecognized_service_key_format' };
+}
+
+let lastServiceKeyKind: string = 'unknown';
+
+function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<string, string> } | null {
+  const url = cleanEnvValue(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL)
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+  const key = cleanEnvValue(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY
+  )
+    .replace(/^Bearer\s+/i, '')
+    .replace(/\s+/g, '');
+
+  if (!url) {
+    lastServiceKeyKind = 'no_url';
+    lastSupabaseSyncIssue = 'missing_supabase_url';
+    return null;
+  }
+  if (!key) {
+    lastServiceKeyKind = 'empty';
+    lastSupabaseSyncIssue = 'missing_service_key';
+    return null;
+  }
+  const keyInfo = classifyServiceKeyFormat(key);
+  lastServiceKeyKind = keyInfo.kind;
+  if (keyInfo.issue) {
+    lastSupabaseSyncIssue = keyInfo.issue;
+  }
   return {
     url,
     key,
@@ -382,11 +434,32 @@ async function syncPlatformStateToSupabase(): Promise<boolean> {
       })
     });
     supabasePlatformSyncHealthy = res.ok;
+    if (res.ok) {
+      lastSupabaseSyncIssue = null;
+    } else {
+      const errText = await res.text().catch(() => '');
+      lastSupabaseSyncIssue = classifyHttpSyncError(res.status, errText);
+    }
     return res.ok;
   } catch {
     supabasePlatformSyncHealthy = false;
+    lastSupabaseSyncIssue = 'network_error';
     return false;
   }
+}
+
+function classifyHttpSyncError(status: number, bodyText: string): string {
+  const lower = bodyText.toLowerCase();
+  if (lower.includes('pgrst205') || lower.includes('does not exist') || status === 404) {
+    return 'table_missing';
+  }
+  if (lower.includes('row-level security') || lower.includes('42501') || status === 403) {
+    return 'permission_denied';
+  }
+  if (status === 401 || lower.includes('invalid api key') || lower.includes('jwt')) {
+    return 'invalid_service_key';
+  }
+  return `http_${status}`;
 }
 
 async function syncPlanToSupabase(plan: Plan): Promise<boolean> {
@@ -509,6 +582,7 @@ async function ensurePlatformStateHydrated(): Promise<void> {
         );
         if (res.ok) {
           supabasePlatformSyncHealthy = true;
+          lastSupabaseSyncIssue = null;
           const rows = (await res.json()) as Array<{ value?: Partial<PersistedPlatformState> }>;
           if (Array.isArray(rows) && rows[0]?.value && typeof rows[0].value === 'object') {
             mergeHydratedPlatformState(rows[0].value);
@@ -516,9 +590,12 @@ async function ensurePlatformStateHydrated(): Promise<void> {
           }
         } else {
           supabasePlatformSyncHealthy = false;
+          const errText = await res.text().catch(() => '');
+          lastSupabaseSyncIssue = classifyHttpSyncError(res.status, errText);
         }
       } catch {
         supabasePlatformSyncHealthy = false;
+        lastSupabaseSyncIssue = 'network_error';
       } finally {
         supabaseHydrationDone = true;
         supabaseHydrationPromise = null;
@@ -542,16 +619,25 @@ function getPersistenceInfo(): {
   persistenceMode: 'supabase' | 'env' | 'local_ephemeral';
   hasDatabasePersistence: boolean;
   usesEnvOverride: boolean;
+  dbSyncIssue: string | null;
+  serviceKeyKind: string;
 } {
   const usesEnvOverride = (process.env.PLATFORM_OWNER_PASSWORD || '').trim().length > 0;
+  const creds = getSupabaseAdminCreds();
   const hasDatabasePersistence =
-    Boolean(getSupabaseAdminCreds()) && supabasePlatformSyncHealthy !== false;
+    Boolean(creds) && supabasePlatformSyncHealthy !== false;
   const persistenceMode: 'supabase' | 'env' | 'local_ephemeral' = hasDatabasePersistence
     ? 'supabase'
     : usesEnvOverride
     ? 'env'
     : 'local_ephemeral';
-  return { persistenceMode, hasDatabasePersistence, usesEnvOverride };
+  return {
+    persistenceMode,
+    hasDatabasePersistence,
+    usesEnvOverride,
+    dbSyncIssue: hasDatabasePersistence ? null : lastSupabaseSyncIssue,
+    serviceKeyKind: lastServiceKeyKind
+  };
 }
 
 async function syncStoreStatusToSupabase(
