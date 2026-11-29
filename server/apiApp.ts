@@ -658,15 +658,25 @@ async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeout
   }
 }
 
-// Optional cold-start lookup from Supabase when running on serverless hosts (e.g. Vercel)
+const storeConfigFetchedAtMap = new Map<string, number>();
+const SERVER_CONFIG_TTL_MS = 30_000;
+
+// Cold-start & fresh TTL lookup from Supabase when running on Cloud Run / Vercel
 async function getOrFetchServerConfig(storeId: string): Promise<ServerStoreApiConfig | undefined> {
   if (!storeId) return undefined;
   const cached = storeConfigMap.get(storeId);
-  if (cached) return cached;
+  const fetchedAt = storeConfigFetchedAtMap.get(storeId) || 0;
+  const isFresh = Boolean(cached) && Date.now() - fetchedAt < SERVER_CONFIG_TTL_MS;
 
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
+    .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
   const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-  if (!supabaseUrl || !serviceRoleKey) return undefined;
+
+  if (isFresh || !supabaseUrl || !serviceRoleKey) {
+    return cached;
+  }
 
   try {
     const res = await fetchJsonWithTimeout(
@@ -686,12 +696,16 @@ async function getOrFetchServerConfig(storeId: string): Promise<ServerStoreApiCo
     if (res.ok && row?.config) {
       const cfg = { storeId, ...(row.config as Partial<ServerStoreApiConfig>) } as ServerStoreApiConfig;
       storeConfigMap.set(storeId, cfg);
+      storeConfigFetchedAtMap.set(storeId, Date.now());
       return cfg;
+    }
+    if (res.ok) {
+      storeConfigFetchedAtMap.set(storeId, Date.now());
     }
   } catch {
     // non-fatal serverless lookup fallback
   }
-  return undefined;
+  return cached;
 }
 
 async function resolveConfigAsync(body: any): Promise<ServerStoreApiConfig> {
@@ -1040,6 +1054,7 @@ export function createApiApp(): Express {
       return;
     }
     storeConfigMap.set(cfg.storeId, cfg);
+    storeConfigFetchedAtMap.set(cfg.storeId, Date.now());
     persistServerConfigs();
     res.json({ ok: true });
   });

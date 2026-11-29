@@ -334,8 +334,11 @@ async function sendTelegramAlerts(
   text: string
 ): Promise<ChannelDispatchResult> {
   const started = Date.now();
-  const token = String(cfg.telegramBotToken || '').trim();
-  const chatIds = parseRecipientList(cfg.telegramChatIds);
+  const token = String(cfg.telegramBotToken || '')
+    .replace(/\s+/g, '')
+    .replace(/^bot(?=\d+:)/i, '')
+    .trim();
+  const chatIds = parseRecipientList(cfg.telegramChatIds).map(id => id.replace(/\s+/g, ''));
 
   if (!token) {
     return {
@@ -744,10 +747,11 @@ export async function dispatchMerchantAlert(
 ): Promise<{
   ok: boolean;
   skipped?: boolean;
+  skippedReason?: string;
   channels: ChannelDispatchResult[];
 }> {
   if (!cfg) {
-    return { ok: true, skipped: true, channels: [] };
+    return { ok: true, skipped: true, skippedReason: 'config_not_found', channels: [] };
   }
 
   const hasAnyChannel =
@@ -755,12 +759,15 @@ export async function dispatchMerchantAlert(
     Boolean(cfg.merchantWhatsappAlertsEnabled) ||
     Boolean(cfg.smsAlertsEnabled);
 
-  if (!hasAnyChannel || !isEventEnabledForStore(cfg, payload.eventType)) {
-    return { ok: true, skipped: true, channels: [] };
+  if (!hasAnyChannel) {
+    return { ok: true, skipped: true, skippedReason: 'no_channel_enabled', channels: [] };
+  }
+  if (!isEventEnabledForStore(cfg, payload.eventType)) {
+    return { ok: true, skipped: true, skippedReason: 'event_disabled', channels: [] };
   }
 
   if (payload.eventType !== 'test' && isDuplicateAlert(payload.dedupeKey)) {
-    return { ok: true, skipped: true, channels: [] };
+    return { ok: true, skipped: true, skippedReason: 'duplicate', channels: [] };
   }
 
   const fullText = buildMerchantAlertText(payload, false);

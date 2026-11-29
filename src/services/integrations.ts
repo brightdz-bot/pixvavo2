@@ -1506,6 +1506,7 @@ export function triggerAutoOrderWhatsApp(params: {
   void fetch('/api/integrations/order-whatsapp-hook', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    keepalive: true,
     body: JSON.stringify({
       ...params,
       baseOrigin:
@@ -1645,6 +1646,7 @@ export function triggerMerchantOrderAlert(params: {
   void fetch('/api/integrations/merchant-alert', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    keepalive: true,
     body: JSON.stringify(params)
   }).catch(() => {});
 }
