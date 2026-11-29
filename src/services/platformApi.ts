@@ -42,7 +42,7 @@ async function apiJson<T = any>(
     headers.Authorization = `Bearer ${staffBearerToken}`;
   }
 
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, { cache: 'no-store', ...options, headers });
   const data = await res.json().catch(() => ({ ok: false, message: 'تعذر قراءة استجابة الخادم' }));
   return data as T;
 }
@@ -186,7 +186,7 @@ export const platformApi = {
     storeId: string,
     status: 'active' | 'trial' | 'suspended',
     suspendedReason?: string
-  ): Promise<{ ok: boolean; store?: PlatformStoreOverview; message?: string }> {
+  ): Promise<{ ok: boolean; store?: PlatformStoreOverview; persistedToDatabase?: boolean; message?: string }> {
     return apiJson(
       `/api/owner/stores/${encodeURIComponent(storeId)}/status`,
       {
@@ -202,7 +202,7 @@ export const platformApi = {
     planId: string,
     extendDays?: number,
     status?: 'active' | 'trial' | 'suspended'
-  ): Promise<{ ok: boolean; store?: PlatformStoreOverview; message?: string }> {
+  ): Promise<{ ok: boolean; store?: PlatformStoreOverview; persistedToDatabase?: boolean; message?: string }> {
     return apiJson(
       `/api/owner/stores/${encodeURIComponent(storeId)}/plan`,
       {
@@ -217,7 +217,7 @@ export const platformApi = {
     requestId: string,
     decision: 'approve' | 'reject',
     rejectionReason?: string
-  ): Promise<{ ok: boolean; request?: SubscriptionRequest; message?: string }> {
+  ): Promise<{ ok: boolean; request?: SubscriptionRequest; persistedToDatabase?: boolean; message?: string }> {
     return apiJson(
       `/api/owner/requests/${encodeURIComponent(requestId)}/review`,
       {
@@ -237,7 +237,7 @@ export const platformApi = {
       maxTeamMembers: number;
       allowOnlinePayment: boolean;
     }
-  ): Promise<{ ok: boolean; plan?: Plan; message?: string }> {
+  ): Promise<{ ok: boolean; plan?: Plan; persistedToDatabase?: boolean; message?: string }> {
     return apiJson(
       `/api/owner/plans/${encodeURIComponent(planId)}`,
       {
@@ -252,7 +252,7 @@ export const platformApi = {
     baridimobRip: string;
     baridimobAccountName: string;
     baridimobInstructions: string;
-  }): Promise<{ ok: boolean; paymentSettings?: PlatformPaymentSettings; message?: string }> {
+  }): Promise<{ ok: boolean; paymentSettings?: PlatformPaymentSettings; persistedToDatabase?: boolean; message?: string }> {
     return apiJson(
       '/api/owner/billing-settings',
       {

@@ -304,11 +304,15 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
     }
     setSuspendTarget(null);
     setSuspendReason('');
-    showToast(
-      nextStatus === 'suspended'
-        ? `تم إيقاف متجر «${suspendTarget.name}» ومنع استقبال الطلبات`
-        : `تم إعادة تفعيل متجر «${suspendTarget.name}» بنجاح`
-    );
+    if (res.persistedToDatabase === false) {
+      showToast('تم التحديث مؤقتاً فقط — تحقق من مفتاح الخدمة السري لقاعدة البيانات لتثبيت الحفظ');
+    } else {
+      showToast(
+        nextStatus === 'suspended'
+          ? `تم إيقاف متجر «${suspendTarget.name}» ومنع استقبال الطلبات`
+          : `تم إعادة تفعيل متجر «${suspendTarget.name}» بنجاح`
+      );
+    }
     void loadOverview();
   };
 
@@ -328,7 +332,11 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       return;
     }
     setPlanTarget(null);
-    showToast(`تم تحديث باقة متجر «${planTarget.name}» بنجاح`);
+    if (res.persistedToDatabase === false) {
+      showToast('تم تغيير الباقة مؤقتاً فقط — تحقق من مفتاح الخدمة السري لقاعدة البيانات لتثبيتها نهائياً');
+    } else {
+      showToast(`تم تحديث باقة متجر «${planTarget.name}» وحفظها نهائياً`);
+    }
     void loadOverview();
   };
 
@@ -346,11 +354,15 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
     }
     setReceiptPreviewReq(null);
     setRejectReason('');
-    showToast(
-      decision === 'approve'
-        ? `تمت الموافقة وتفعيل باقة متجر «${reqItem.storeName}»`
-        : `تم رفض طلب ترقية متجر «${reqItem.storeName}»`
-    );
+    if (res.persistedToDatabase === false) {
+      showToast('تم حفظ القرار مؤقتاً فقط — تحقق من مفتاح الخدمة السري لقاعدة البيانات لتثبيته');
+    } else {
+      showToast(
+        decision === 'approve'
+          ? `تمت الموافقة وتفعيل باقة متجر «${reqItem.storeName}»`
+          : `تم رفض طلب ترقية متجر «${reqItem.storeName}»`
+      );
+    }
     void loadOverview();
   };
 
@@ -370,7 +382,11 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       showToast(res.message || 'تعذر حفظ تعديلات الباقة');
       return;
     }
-    showToast(`تم تحديث إعدادات باقة «${draft.nameAr}»`);
+    if (res.persistedToDatabase === false) {
+      showToast('تم حفظ تعديل الباقة مؤقتاً فقط — تحقق من مفتاح الخدمة السري لقاعدة البيانات لتثبيته نهائياً');
+    } else {
+      showToast(`تم تحديث إعدادات باقة «${draft.nameAr}» وحفظها نهائياً`);
+    }
     void loadOverview();
   };
 
@@ -387,7 +403,11 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       showToast(res.message || 'تعذر حفظ بيانات التحصيل');
       return;
     }
-    showToast('تم حفظ بيانات تحصيل الاشتراكات بنجاح');
+    if (res.persistedToDatabase === false) {
+      showToast('تم حفظ بيانات التحصيل مؤقتاً فقط — تحقق من مفتاح الخدمة السري لقاعدة البيانات');
+    } else {
+      showToast('تم حفظ بيانات تحصيل الاشتراكات بنجاح');
+    }
     void loadOverview();
   };
 

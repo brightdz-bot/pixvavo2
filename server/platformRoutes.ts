@@ -389,10 +389,110 @@ async function syncPlatformStateToSupabase(): Promise<boolean> {
   }
 }
 
+async function syncPlanToSupabase(plan: Plan): Promise<boolean> {
+  const creds = getSupabaseAdminCreds();
+  if (!creds) return false;
+  const fullRow = {
+    id: plan.id,
+    name: plan.name,
+    name_ar: plan.nameAr,
+    tagline_ar: plan.taglineAr || '',
+    price_dzd: Number(plan.priceDZD) || 0,
+    billing_period: plan.billingPeriod || 'شهرياً',
+    trial_days: Number(plan.trialDays) || 14,
+    features: Array.isArray(plan.features) ? plan.features : [],
+    is_popular: Boolean(plan.isPopular),
+    max_products: Number(plan.maxLandingPages ?? plan.maxProducts) || 15,
+    max_landing_pages: Number(plan.maxLandingPages ?? plan.maxProducts) || 15,
+    max_monthly_orders: Number(plan.maxMonthlyOrders) || 1000,
+    max_team_members: Number(plan.maxTeamMembers) || 1,
+    allow_online_payment: Boolean(plan.allowOnlinePayment),
+    commission_rate: Number(plan.commissionRate) || 0
+  };
+  const baseRow = {
+    id: plan.id,
+    name: plan.name,
+    name_ar: plan.nameAr,
+    price_dzd: Number(plan.priceDZD) || 0,
+    billing_period: plan.billingPeriod || 'شهرياً',
+    features: Array.isArray(plan.features) ? plan.features : [],
+    is_popular: Boolean(plan.isPopular),
+    max_products: Number(plan.maxLandingPages ?? plan.maxProducts) || 15,
+    commission_rate: Number(plan.commissionRate) || 0
+  };
+  try {
+    const res = await fetch(`${creds.url}/rest/v1/plans?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        ...creds.headers,
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify(fullRow)
+    });
+    if (res.ok) return true;
+    const retry = await fetch(`${creds.url}/rest/v1/plans?on_conflict=id`, {
+      method: 'POST',
+      headers: {
+        ...creds.headers,
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      },
+      body: JSON.stringify(baseRow)
+    });
+    return retry.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function hydratePlansFromSupabase(): Promise<void> {
+  const creds = getSupabaseReadCreds();
+  if (!creds) return;
+  try {
+    const res = await fetch(`${creds.url}/rest/v1/plans?select=*`, { headers: creds.headers });
+    if (!res.ok) return;
+    const rows = (await res.json()) as any[];
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    const byId = new Map<string, any>();
+    rows.forEach(r => {
+      if (r?.id) byId.set(String(r.id), r);
+    });
+    platformState.plans = platformState.plans.map(existing => {
+      const db = byId.get(existing.id);
+      if (!db) return existing;
+      const maxPages = Number(db.max_landing_pages ?? db.max_products ?? existing.maxLandingPages ?? existing.maxProducts);
+      return {
+        ...existing,
+        name: String(db.name || existing.name),
+        nameAr: String(db.name_ar || existing.nameAr),
+        taglineAr: db.tagline_ar !== undefined ? String(db.tagline_ar) : existing.taglineAr,
+        priceDZD: db.price_dzd !== undefined ? Number(db.price_dzd) : existing.priceDZD,
+        billingPeriod: String(db.billing_period || existing.billingPeriod),
+        trialDays: db.trial_days !== undefined ? Number(db.trial_days) : existing.trialDays,
+        maxProducts: Number.isFinite(maxPages) && maxPages > 0 ? maxPages : existing.maxProducts,
+        maxLandingPages: Number.isFinite(maxPages) && maxPages > 0 ? maxPages : existing.maxLandingPages,
+        maxMonthlyOrders:
+          db.max_monthly_orders !== undefined ? Number(db.max_monthly_orders) : existing.maxMonthlyOrders,
+        maxTeamMembers:
+          db.max_team_members !== undefined ? Number(db.max_team_members) : existing.maxTeamMembers,
+        allowOnlinePayment:
+          typeof db.allow_online_payment === 'boolean'
+            ? db.allow_online_payment
+            : existing.allowOnlinePayment,
+        features: Array.isArray(db.features) && db.features.length > 0 ? db.features : existing.features
+      };
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 async function ensurePlatformStateHydrated(): Promise<void> {
   const creds = getSupabaseAdminCreds();
   if (!creds) {
-    supabaseHydrationDone = true;
+    if (!supabaseHydrationDone) {
+      await hydratePlansFromSupabase();
+      supabaseHydrationDone = true;
+    }
     return;
   }
   if (supabaseHydrationDone && supabasePlatformSyncHealthy === true) return;
@@ -402,6 +502,7 @@ async function ensurePlatformStateHydrated(): Promise<void> {
     lastSupabaseHydrationAttemptMs = now;
     supabaseHydrationPromise = (async () => {
       try {
+        await hydratePlansFromSupabase();
         const res = await fetch(
           `${creds.url}/rest/v1/platform_settings?key=eq.platform_state&select=value&limit=1`,
           { headers: creds.headers }
@@ -456,19 +557,52 @@ function getPersistenceInfo(): {
 async function syncStoreStatusToSupabase(
   storeId: string,
   patch: Record<string, unknown>
-): Promise<void> {
+): Promise<boolean> {
   const creds = getSupabaseAdminCreds();
-  if (!creds) return;
+  if (!creds) return false;
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRe.test(storeId)) return;
+  if (!uuidRe.test(storeId)) return false;
   try {
-    await fetch(`${creds.url}/rest/v1/stores?id=eq.${encodeURIComponent(storeId)}`, {
-      method: 'PATCH',
-      headers: creds.headers,
-      body: JSON.stringify({ ...patch, updated_at: new Date().toISOString() })
-    });
+    // Ensure target plan exists in public.plans so stores.plan_id FK never rejects the PATCH
+    if (typeof patch.plan_id === 'string' && patch.plan_id.trim()) {
+      const targetPlan = platformState.plans.find(p => p.id === patch.plan_id);
+      if (targetPlan) {
+        await syncPlanToSupabase(targetPlan);
+      }
+    }
+
+    const updatedAt = new Date().toISOString();
+    const patchHeaders = { ...creds.headers, Prefer: 'return=representation' };
+    const tryPatch = async (payload: Record<string, unknown>): Promise<boolean> => {
+      const res = await fetch(`${creds.url}/rest/v1/stores?id=eq.${encodeURIComponent(storeId)}`, {
+        method: 'PATCH',
+        headers: patchHeaders,
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return false;
+      const rows = (await res.json().catch(() => [])) as unknown;
+      return Array.isArray(rows) && rows.length > 0;
+    };
+
+    if (await tryPatch({ ...patch, updated_at: updatedAt })) return true;
+
+    // Fallback: if optional SaaS columns (trial_ends_at, subscription_ends_at, suspended_reason)
+    // haven't been migrated onto public.stores yet, retry with guaranteed base columns only.
+    const basePatch: Record<string, unknown> = { updated_at: updatedAt };
+    if (patch.plan_id !== undefined) basePatch.plan_id = patch.plan_id;
+    if (patch.status !== undefined) basePatch.status = patch.status;
+    if (Object.keys(basePatch).length > 1) {
+      if (await tryPatch(basePatch)) return true;
+      const minimalPatch: Record<string, unknown> = {};
+      if (patch.plan_id !== undefined) minimalPatch.plan_id = patch.plan_id;
+      if (patch.status !== undefined) minimalPatch.status = patch.status;
+      if (Object.keys(minimalPatch).length > 0) {
+        return tryPatch(minimalPatch);
+      }
+    }
+    return false;
   } catch {
-    // non-fatal
+    return false;
   }
 }
 
@@ -502,9 +636,14 @@ function getSupabaseReadCreds(): { url: string; headers: Record<string, string>;
   }
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
     .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim()
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
   if (!url || !anonKey) return null;
   return {
     url,
@@ -577,6 +716,10 @@ async function hydrateStoresFromSupabaseIfAvailable(): Promise<PlatformStoreOver
             m => m.storeId === sid && m.isActive
           ).length;
 
+          const existingTs = existing?.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+          const dbTs = row.updated_at ? new Date(row.updated_at).getTime() : 0;
+          const keepOwnerOverride = Boolean(existing) && existingTs > dbTs + 1000;
+
           platformState.stores[sid] = {
             storeId: sid,
             name: String(row.name || existing?.name || 'متجر'),
@@ -584,18 +727,28 @@ async function hydrateStoresFromSupabaseIfAvailable(): Promise<PlatformStoreOver
             customDomain: row.custom_domain || existing?.customDomain,
             ownerEmail: String(ownerProfile?.email || existing?.ownerEmail || ''),
             phone: String(row.phone || ownerProfile?.phone || existing?.phone || ''),
-            planId: String(row.plan_id || existing?.planId || 'plan_pro'),
-            status: (row.status || existing?.status || 'active') as 'active' | 'suspended' | 'trial',
-            trialEndsAt: row.trial_ends_at || existing?.trialEndsAt,
-            subscriptionEndsAt: row.subscription_ends_at || existing?.subscriptionEndsAt,
-            suspendedReason: row.suspended_reason || existing?.suspendedReason,
+            planId: keepOwnerOverride
+              ? existing!.planId
+              : String(row.plan_id || existing?.planId || 'plan_pro'),
+            status: (keepOwnerOverride
+              ? existing!.status
+              : row.status || existing?.status || 'active') as 'active' | 'suspended' | 'trial',
+            trialEndsAt: keepOwnerOverride
+              ? existing!.trialEndsAt
+              : row.trial_ends_at || existing?.trialEndsAt,
+            subscriptionEndsAt: keepOwnerOverride
+              ? existing!.subscriptionEndsAt
+              : row.subscription_ends_at || existing?.subscriptionEndsAt,
+            suspendedReason: keepOwnerOverride
+              ? existing!.suspendedReason
+              : row.suspended_reason || existing?.suspendedReason,
             landingPagesCount: pagesCount || existing?.landingPagesCount || 0,
             monthlyOrdersCount: creds.isAdmin ? monthlyOrdersCount : existing?.monthlyOrdersCount || 0,
             totalOrdersCount: creds.isAdmin ? storeOrders.length : existing?.totalOrdersCount || 0,
             totalRevenueDZD: creds.isAdmin ? totalRevenueDZD : existing?.totalRevenueDZD || 0,
             activeTeamCount,
             createdAt: row.created_at || existing?.createdAt || new Date().toISOString(),
-            updatedAt: row.updated_at || new Date().toISOString()
+            updatedAt: keepOwnerOverride ? existing!.updatedAt : row.updated_at || new Date().toISOString()
           };
         });
         persistPlatformState();
@@ -1094,14 +1247,20 @@ export function mountPlatformRoutes(
           ? suspendedReason || 'تم إيقاف المتجر مؤقتاً من طرف إدارة المنصة لمخالفة شروط الاستخدام.'
           : undefined;
       existing.updatedAt = new Date().toISOString();
-      persistPlatformState();
 
-      await syncStoreStatusToSupabase(storeId, {
-        status,
-        suspended_reason: existing.suspendedReason || null
+      const [storeSynced, stateSynced] = await Promise.all([
+        syncStoreStatusToSupabase(storeId, {
+          status,
+          suspended_reason: existing.suspendedReason || null
+        }),
+        persistPlatformStateAsync()
+      ]);
+
+      res.json({
+        ok: true,
+        store: existing,
+        persistedToDatabase: Boolean(storeSynced || stateSynced)
       });
-
-      res.json({ ok: true, store: existing });
     }
   );
 
@@ -1139,16 +1298,22 @@ export function mountPlatformRoutes(
         }
       }
       existing.updatedAt = new Date().toISOString();
-      persistPlatformState();
 
-      await syncStoreStatusToSupabase(storeId, {
-        plan_id: existing.planId,
-        status: existing.status,
-        trial_ends_at: existing.trialEndsAt || null,
-        subscription_ends_at: existing.subscriptionEndsAt || null
+      const [storeSynced, stateSynced] = await Promise.all([
+        syncStoreStatusToSupabase(storeId, {
+          plan_id: existing.planId,
+          status: existing.status,
+          trial_ends_at: existing.trialEndsAt || null,
+          subscription_ends_at: existing.subscriptionEndsAt || null
+        }),
+        persistPlatformStateAsync()
+      ]);
+
+      res.json({
+        ok: true,
+        store: existing,
+        persistedToDatabase: Boolean(storeSynced || stateSynced)
       });
-
-      res.json({ ok: true, store: existing });
     }
   );
 
@@ -1175,6 +1340,7 @@ export function mountPlatformRoutes(
       subReq.status = decision;
       subReq.reviewedBy = ownerSession.email;
       subReq.reviewedAt = new Date().toISOString();
+      let storeSynced = false;
       if (decision === 'rejected') {
         subReq.rejectionReason = rejectionReason || 'تعذر التحقق من وصل الدفع المرفق';
       } else {
@@ -1188,7 +1354,7 @@ export function mountPlatformRoutes(
           store.subscriptionEndsAt = expiresAt;
           store.updatedAt = new Date().toISOString();
         }
-        await syncStoreStatusToSupabase(subReq.storeId, {
+        storeSynced = await syncStoreStatusToSupabase(subReq.storeId, {
           plan_id: subReq.planId,
           status: 'active',
           suspended_reason: null,
@@ -1196,8 +1362,12 @@ export function mountPlatformRoutes(
         });
       }
 
-      persistPlatformState();
-      res.json({ ok: true, request: subReq });
+      const stateSynced = await persistPlatformStateAsync();
+      res.json({
+        ok: true,
+        request: subReq,
+        persistedToDatabase: Boolean(storeSynced || stateSynced)
+      });
     }
   );
 
@@ -1233,9 +1403,16 @@ export function mountPlatformRoutes(
     plan.maxMonthlyOrders = maxMonthlyOrders;
     plan.maxTeamMembers = maxTeamMembers;
     plan.allowOnlinePayment = allowOnlinePayment;
-    await persistPlatformStateAsync();
+    const [planSynced, stateSynced] = await Promise.all([
+      syncPlanToSupabase(plan),
+      persistPlatformStateAsync()
+    ]);
 
-    res.json({ ok: true, plan });
+    res.json({
+      ok: true,
+      plan,
+      persistedToDatabase: Boolean(planSynced || stateSynced)
+    });
   });
 
   app.post('/api/owner/billing-settings', requireOwnerAuth, async (req: Request, res: Response) => {
@@ -1245,8 +1422,12 @@ export function mountPlatformRoutes(
       baridimobInstructions: String(req.body?.baridimobInstructions || '').trim().slice(0, 500),
       chargilyEnabled: Boolean((process.env.PLATFORM_CHARGILY_SECRET_KEY || '').trim())
     };
-    await persistPlatformStateAsync();
-    res.json({ ok: true, paymentSettings: platformState.paymentSettings });
+    const stateSynced = await persistPlatformStateAsync();
+    res.json({
+      ok: true,
+      paymentSettings: platformState.paymentSettings,
+      persistedToDatabase: stateSynced
+    });
   });
 
   // =========================================================================
