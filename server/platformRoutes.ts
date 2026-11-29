@@ -284,9 +284,14 @@ let lastSupabaseHydrationAttemptMs = 0;
 function getSupabaseAdminCreds(): { url: string; key: string; headers: Record<string, string> } | null {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
     .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim()
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
   if (!url || !key) return null;
   return {
     url,

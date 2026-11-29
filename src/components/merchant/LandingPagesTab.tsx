@@ -9,7 +9,6 @@ import {
 } from '../../types';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS, formatDZD } from '../../data/wilayas';
 import { DEFAULT_ASSETS } from '../../data/defaultAssets';
-import { createLevitatingLampLandingPage, LEVITATING_LAMP_SLUG } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
   BODY_FONTS,
@@ -163,8 +162,6 @@ export const LandingPagesTab: React.FC<Props> = ({
   >({});
   const [quickPriceError, setQuickPriceError] = useState<string | null>(null);
   const [isSavingQuickPrice, setIsSavingQuickPrice] = useState(false);
-  const [isPublishingLampTemplate, setIsPublishingLampTemplate] = useState(false);
-  const [dismissedLampTemplate, setDismissedLampTemplate] = useState(false);
   const [detailImageUrlDraft, setDetailImageUrlDraft] = useState('');
   const [isUploadingDetailImages, setIsUploadingDetailImages] = useState(false);
 
@@ -174,12 +171,6 @@ export const LandingPagesTab: React.FC<Props> = ({
       loadFonts([...HEADING_FONTS, ...BODY_FONTS]);
     }
   }, [isEditorOpen]);
-
-  const hasLevitatingLampPage = landingPages.some(
-    p =>
-      p.slug.toLowerCase().startsWith(LEVITATING_LAMP_SLUG) ||
-      p.title.includes('المصباح المغناطيسي الطائر')
-  );
 
   const openQuickPriceEditor = (lp: LandingPage) => {
     if (quickPricePageId === lp.id) {
@@ -236,38 +227,6 @@ export const LandingPagesTab: React.FC<Props> = ({
     } finally {
       setIsSavingQuickPrice(false);
     }
-  };
-
-  const handlePublishLampTemplateNow = async () => {
-    if (isPublishingLampTemplate) return;
-    setIsPublishingLampTemplate(true);
-    try {
-      const tpl = createLevitatingLampLandingPage(storeId, { id: '' });
-      const ok = await onSaveLandingPage(tpl);
-      if (!ok) {
-        const suffix = Math.random().toString(36).substring(2, 6);
-        await onSaveLandingPage(
-          createLevitatingLampLandingPage(storeId, {
-            id: '',
-            slug: `${LEVITATING_LAMP_SLUG}-${suffix}`
-          })
-        );
-      }
-    } finally {
-      setIsPublishingLampTemplate(false);
-    }
-  };
-
-  const handleCustomizeLampTemplate = () => {
-    const suffix = landingPages.some(p => p.slug.toLowerCase() === LEVITATING_LAMP_SLUG)
-      ? `-${Math.random().toString(36).substring(2, 6)}`
-      : '';
-    setEditingPage(
-      createLevitatingLampLandingPage(storeId, {
-        id: '',
-        slug: `${LEVITATING_LAMP_SLUG}${suffix}`
-      })
-    );
   };
 
   const handleCopyLink = (slug: string) => {
@@ -2267,54 +2226,6 @@ export const LandingPagesTab: React.FC<Props> = ({
           <span>إنشاء صفحة هبوط جديدة</span>
         </button>
       </div>
-
-      {!hasLevitatingLampPage && !dismissedLampTemplate && (
-        <div className="rounded-2xl bg-amber-50/70 dark:bg-slate-900 border border-amber-200 dark:border-amber-900/50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-          <img
-            src={DEFAULT_ASSETS.levitatingLampMain}
-            alt="المصباح المغناطيسي الطائر الفاخر"
-            className="w-20 h-20 rounded-xl object-cover border border-amber-200 dark:border-slate-700 shrink-0"
-          />
-          <div className="flex-1 min-w-0 space-y-1">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                صفحة «المصباح المغناطيسي الطائر الفاخر» جاهزة للإضافة في متجرك
-              </h3>
-              <button
-                type="button"
-                onClick={() => setDismissedLampTemplate(true)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-                title="إخفاء"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 tabular-nums">
-              4 صور استوديو جاهزة · 3 عروض كمية تبدأ من 29,000 دج · قابلة لتعديل السعر والصور والتفاصيل بالكامل في أي وقت
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1.5">
-              <button
-                type="button"
-                disabled={isPublishingLampTemplate}
-                onClick={handlePublishLampTemplateNow}
-                className="px-3.5 py-2 rounded-xl bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{isPublishingLampTemplate ? 'جاري النشر...' : 'نشر الصفحة الآن في متجري'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={isPublishingLampTemplate}
-                onClick={handleCustomizeLampTemplate}
-                className="px-3.5 py-2 rounded-xl border border-amber-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>تخصيص السعر والتفاصيل قبل النشر</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {landingPages.length === 0 ? (
         <div className="p-12 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">

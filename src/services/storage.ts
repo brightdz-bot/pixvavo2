@@ -2481,7 +2481,7 @@ class StorageService {
           if (res.ok && data?.ok) {
             return { success: true, deletedCount: Number(data.deletedCount) || uuidIds.length };
           }
-          if (data?.code !== 'missing_service_key') {
+          if (data?.code !== 'missing_service_key' && data?.code !== 'service_key_invalid') {
             return {
               success: false,
               deletedCount: 0,

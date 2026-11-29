@@ -670,9 +670,14 @@ async function getOrFetchServerConfig(storeId: string): Promise<ServerStoreApiCo
 
   const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
     .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim()
     .replace(/\/rest\/v1\/?$/i, '')
     .replace(/\/+$/, '');
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
 
   if (isFresh || !supabaseUrl || !serviceRoleKey) {
     return cached;
@@ -2752,16 +2757,29 @@ export function createApiApp(): Express {
     req: Request,
     storeId: string
   ): Promise<
-    | { ok: true; supabaseUrl: string; serviceRoleKey: string; userId: string }
+    | {
+        ok: true;
+        supabaseUrl: string;
+        serviceRoleKey: string;
+        userId: string;
+        restHeaders: Record<string, string>;
+        usesServiceKey: boolean;
+      }
     | { ok: false; status: number; code: string; message: string }
   > => {
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '')
-      .trim()
-      .replace(/\/+$/, '');
-    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+    const cleanEnv = (v?: string) =>
+      String(v || '')
+        .trim()
+        .replace(/^['"]|['"]$/g, '')
+        .trim();
 
-    if (!supabaseUrl || !serviceRoleKey) {
+    const supabaseUrl = cleanEnv(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)
+      .replace(/\/rest\/v1\/?$/i, '')
+      .replace(/\/+$/, '');
+    const serviceRoleKey = cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY);
+    const anonKey = cleanEnv(process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY);
+
+    if (!supabaseUrl || (!serviceRoleKey && !anonKey)) {
       return {
         ok: false,
         status: 501,
@@ -2783,15 +2801,17 @@ export function createApiApp(): Express {
     }
 
     try {
+      const userHeaders: Record<string, string> = {
+        apikey: anonKey || serviceRoleKey,
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json'
+      };
+
       const userRes = await fetchJsonWithTimeout(
         `${supabaseUrl}/auth/v1/user`,
         {
           method: 'GET',
-          headers: {
-            apikey: anonKey || serviceRoleKey,
-            Authorization: `Bearer ${accessToken}`,
-            Accept: 'application/json'
-          }
+          headers: userHeaders
         },
         6000
       );
@@ -2800,31 +2820,60 @@ export function createApiApp(): Express {
         return { ok: false, status: 401, code: 'invalid_session', message: 'انتهت جلسة تسجيل الدخول، يرجى تحديث الصفحة' };
       }
 
-      const srHeaders: Record<string, string> = {
-        apikey: serviceRoleKey,
-        ...(serviceRoleKey.startsWith('eyJ') ? { Authorization: `Bearer ${serviceRoleKey}` } : {}),
-        Accept: 'application/json'
-      };
+      const srHeaders: Record<string, string> | null = serviceRoleKey
+        ? {
+            apikey: serviceRoleKey,
+            ...(serviceRoleKey.startsWith('eyJ') ? { Authorization: `Bearer ${serviceRoleKey}` } : {}),
+            Accept: 'application/json'
+          }
+        : null;
 
-      const storeRes = await fetchJsonWithTimeout(
+      let usesServiceKey = Boolean(srHeaders);
+      let activeHeaders: Record<string, string> = srHeaders || userHeaders;
+
+      let storeRes = await fetchJsonWithTimeout(
         `${supabaseUrl}/rest/v1/stores?id=eq.${encodeURIComponent(storeId)}&owner_id=eq.${encodeURIComponent(userId)}&select=id&limit=1`,
-        { method: 'GET', headers: srHeaders },
+        { method: 'GET', headers: activeHeaders },
         6000
       );
-      const ownsStore = storeRes.ok && Array.isArray(storeRes.json) && storeRes.json.length > 0;
-      if (!ownsStore) {
-        const adminRes = await fetchJsonWithTimeout(
-          `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&role=eq.admin&select=id&limit=1`,
-          { method: 'GET', headers: srHeaders },
+
+      // If service key failed PostgREST auth (e.g. 401/403 due to mismatched key format), fall back to verified user JWT
+      if (!storeRes.ok && usesServiceKey) {
+        usesServiceKey = false;
+        activeHeaders = userHeaders;
+        storeRes = await fetchJsonWithTimeout(
+          `${supabaseUrl}/rest/v1/stores?id=eq.${encodeURIComponent(storeId)}&owner_id=eq.${encodeURIComponent(userId)}&select=id&limit=1`,
+          { method: 'GET', headers: userHeaders },
           6000
         );
-        const isAdmin = adminRes.ok && Array.isArray(adminRes.json) && adminRes.json.length > 0;
-        if (!isAdmin) {
+      }
+
+      const ownsStore = storeRes.ok && Array.isArray(storeRes.json) && storeRes.json.length > 0;
+      if (!ownsStore) {
+        const profileRes = await fetchJsonWithTimeout(
+          `${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=id,role,store_id&limit=1`,
+          { method: 'GET', headers: activeHeaders },
+          6000
+        );
+        const profileRow = profileRes.ok && Array.isArray(profileRes.json) ? profileRes.json[0] : null;
+        const isProfileOwnerOrAdmin =
+          Boolean(profileRow) &&
+          (profileRow.role === 'admin' ||
+            String(profileRow.store_id || '').toLowerCase() === storeId.toLowerCase());
+
+        if (!isProfileOwnerOrAdmin) {
           return { ok: false, status: 403, code: 'forbidden', message: 'غير مصرح لك بتنفيذ هذا الإجراء على هذا المتجر' };
         }
       }
 
-      return { ok: true, supabaseUrl, serviceRoleKey, userId };
+      return {
+        ok: true,
+        supabaseUrl,
+        serviceRoleKey,
+        userId,
+        restHeaders: activeHeaders,
+        usesServiceKey
+      };
     } catch (err: any) {
       return {
         ok: false,
@@ -3066,12 +3115,8 @@ export function createApiApp(): Express {
         {
           method: 'POST',
           headers: {
-            apikey: auth.serviceRoleKey,
-            ...(auth.serviceRoleKey.startsWith('eyJ')
-              ? { Authorization: `Bearer ${auth.serviceRoleKey}` }
-              : {}),
+            ...auth.restHeaders,
             'Content-Type': 'application/json',
-            Accept: 'application/json',
             Prefer: 'resolution=ignore-duplicates,return=representation'
           },
           body: JSON.stringify(payloadRows)
@@ -3131,11 +3176,7 @@ export function createApiApp(): Express {
         {
           method: 'DELETE',
           headers: {
-            apikey: auth.serviceRoleKey,
-            ...(auth.serviceRoleKey.startsWith('eyJ')
-              ? { Authorization: `Bearer ${auth.serviceRoleKey}` }
-              : {}),
-            Accept: 'application/json',
+            ...auth.restHeaders,
             Prefer: 'return=representation'
           }
         },
@@ -3143,8 +3184,10 @@ export function createApiApp(): Express {
       );
 
       if (!delRes.ok) {
+        const isAuthFallback = !auth.usesServiceKey && (delRes.status === 401 || delRes.status === 403);
         res.status(delRes.status || 500).json({
           ok: false,
+          ...(isAuthFallback ? { code: 'service_key_invalid' } : {}),
           message: `تعذر حذف الطلبات: ${extractCourierApiError(delRes.json, delRes.text)}`
         });
         return;
@@ -3422,13 +3465,7 @@ export function createApiApp(): Express {
             `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&order=updated_at.desc&limit=300`,
             {
               method: 'GET',
-              headers: {
-                apikey: auth.serviceRoleKey,
-                ...(auth.serviceRoleKey.startsWith('eyJ')
-                  ? { Authorization: `Bearer ${auth.serviceRoleKey}` }
-                  : {}),
-                Accept: 'application/json'
-              }
+              headers: auth.restHeaders
             },
             8000
           );
@@ -3523,12 +3560,8 @@ export function createApiApp(): Express {
             {
               method: 'PATCH',
               headers: {
-                apikey: auth.serviceRoleKey,
-                ...(auth.serviceRoleKey.startsWith('eyJ')
-                  ? { Authorization: `Bearer ${auth.serviceRoleKey}` }
-                  : {}),
-                'Content-Type': 'application/json',
-                Accept: 'application/json'
+                ...auth.restHeaders,
+                'Content-Type': 'application/json'
               },
               body: JSON.stringify(patch)
             },
@@ -3585,13 +3618,7 @@ export function createApiApp(): Express {
       if (auth.ok) {
         const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         const uuidIds = ids.filter(x => uuidRe.test(x));
-        const restHeaders = {
-          apikey: auth.serviceRoleKey,
-          ...(auth.serviceRoleKey.startsWith('eyJ')
-            ? { Authorization: `Bearer ${auth.serviceRoleKey}` }
-            : {}),
-          Accept: 'application/json'
-        };
+        const restHeaders = auth.restHeaders;
         try {
           if (uuidIds.length > 0) {
             const delIdRes = await fetchJsonWithTimeout(
