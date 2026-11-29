@@ -345,6 +345,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await storage.seedStarterLandingPages(res.store.id);
       setCurrentStore(res.store);
       setCurrentSubdomain(res.store.subdomain);
+      void platformApi.syncStoreUsage({
+        storeId: res.store.id,
+        name: res.store.name,
+        subdomain: res.store.subdomain,
+        customDomain: res.store.customDomain,
+        ownerEmail: currentUser.email,
+        phone: res.store.phone,
+        planId: res.store.planId,
+        status: res.store.status,
+        landingPagesCount: 1,
+        monthlyOrdersCount: 0,
+        totalOrdersCount: 0,
+        totalRevenueDZD: 0
+      });
     }
     return res;
   };

@@ -490,26 +490,64 @@ async function syncOrderPaymentToSupabase(
   }
 }
 
+function getSupabaseReadCreds(): { url: string; headers: Record<string, string>; isAdmin: boolean } | null {
+  const admin = getSupabaseAdminCreds();
+  if (admin) {
+    return { url: admin.url, headers: admin.headers, isAdmin: true };
+  }
+  const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '')
+    .trim()
+    .replace(/\/rest\/v1\/?$/i, '')
+    .replace(/\/+$/, '');
+  const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
+  if (!url || !anonKey) return null;
+  return {
+    url,
+    isAdmin: false,
+    headers: {
+      apikey: anonKey,
+      ...(anonKey.startsWith('eyJ') ? { Authorization: `Bearer ${anonKey}` } : {}),
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    }
+  };
+}
+
 async function hydrateStoresFromSupabaseIfAvailable(): Promise<PlatformStoreOverview[]> {
-  const creds = getSupabaseAdminCreds();
+  const creds = getSupabaseReadCreds();
   if (creds) {
     try {
-      const [storesRes, pagesRes, ordersRes] = await Promise.all([
+      const [storesRes, pagesRes, ordersRes, profilesRes] = await Promise.all([
         fetch(`${creds.url}/rest/v1/stores?select=*&order=created_at.desc&limit=200`, {
           headers: creds.headers
         }),
         fetch(`${creds.url}/rest/v1/landing_pages?select=id,store_id`, {
           headers: creds.headers
         }),
-        fetch(`${creds.url}/rest/v1/orders?select=id,store_id,total,status,created_at&limit=5000`, {
-          headers: creds.headers
-        })
+        creds.isAdmin
+          ? fetch(`${creds.url}/rest/v1/orders?select=id,store_id,total,status,created_at&limit=5000`, {
+              headers: creds.headers
+            })
+          : Promise.resolve(null),
+        creds.isAdmin
+          ? fetch(`${creds.url}/rest/v1/profiles?select=id,email,phone,store_id&limit=500`, {
+              headers: creds.headers
+            })
+          : Promise.resolve(null)
       ]);
 
       if (storesRes.ok) {
         const dbStores = (await storesRes.json()) as any[];
         const dbPages = pagesRes.ok ? ((await pagesRes.json()) as any[]) : [];
-        const dbOrders = ordersRes.ok ? ((await ordersRes.json()) as any[]) : [];
+        const dbOrders = ordersRes && ordersRes.ok ? ((await ordersRes.json()) as any[]) : [];
+        const dbProfiles = profilesRes && profilesRes.ok ? ((await profilesRes.json()) as any[]) : [];
+
+        const profileById = new Map<string, any>();
+        const profileByStoreId = new Map<string, any>();
+        dbProfiles.forEach(p => {
+          if (p?.id) profileById.set(String(p.id), p);
+          if (p?.store_id) profileByStoreId.set(String(p.store_id), p);
+        });
 
         const monthStart = new Date();
         monthStart.setDate(1);
@@ -527,6 +565,9 @@ async function hydrateStoresFromSupabaseIfAvailable(): Promise<PlatformStoreOver
             .filter(o => o.status !== 'cancelled')
             .reduce((sum, o) => sum + Number(o.total || 0), 0);
           const existing = platformState.stores[sid];
+          const ownerProfile =
+            (row.owner_id ? profileById.get(String(row.owner_id)) : undefined) ||
+            profileByStoreId.get(sid);
           const activeTeamCount = platformState.teamMembers.filter(
             m => m.storeId === sid && m.isActive
           ).length;
@@ -536,17 +577,17 @@ async function hydrateStoresFromSupabaseIfAvailable(): Promise<PlatformStoreOver
             name: String(row.name || existing?.name || 'متجر'),
             subdomain: String(row.subdomain || existing?.subdomain || ''),
             customDomain: row.custom_domain || existing?.customDomain,
-            ownerEmail: existing?.ownerEmail || '',
-            phone: row.phone || existing?.phone || '',
+            ownerEmail: String(ownerProfile?.email || existing?.ownerEmail || ''),
+            phone: String(row.phone || ownerProfile?.phone || existing?.phone || ''),
             planId: String(row.plan_id || existing?.planId || 'plan_pro'),
             status: (row.status || existing?.status || 'active') as 'active' | 'suspended' | 'trial',
             trialEndsAt: row.trial_ends_at || existing?.trialEndsAt,
             subscriptionEndsAt: row.subscription_ends_at || existing?.subscriptionEndsAt,
             suspendedReason: row.suspended_reason || existing?.suspendedReason,
-            landingPagesCount: pagesCount,
-            monthlyOrdersCount,
-            totalOrdersCount: storeOrders.length,
-            totalRevenueDZD,
+            landingPagesCount: pagesCount || existing?.landingPagesCount || 0,
+            monthlyOrdersCount: creds.isAdmin ? monthlyOrdersCount : existing?.monthlyOrdersCount || 0,
+            totalOrdersCount: creds.isAdmin ? storeOrders.length : existing?.totalOrdersCount || 0,
+            totalRevenueDZD: creds.isAdmin ? totalRevenueDZD : existing?.totalRevenueDZD || 0,
             activeTeamCount,
             createdAt: row.created_at || existing?.createdAt || new Date().toISOString(),
             updatedAt: row.updated_at || new Date().toISOString()
