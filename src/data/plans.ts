@@ -1,4 +1,4 @@
-import { Plan } from '../types';
+import type { Plan } from '../types/index.ts';
 
 export const DEFAULT_PLATFORM_PLANS: Plan[] = [
   {

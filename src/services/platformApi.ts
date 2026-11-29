@@ -82,7 +82,7 @@ export const platformApi = {
     ownerEmailHint?: string;
   }> {
     try {
-      return await apiJson('/api/owner/status');
+      return await apiJson('/api/owner/status', { cache: 'no-store' });
     } catch {
       return { ok: false };
     }
@@ -97,7 +97,7 @@ export const platformApi = {
   }> {
     if (!ownerBearerToken) return { ok: false };
     try {
-      const res = await apiJson<any>('/api/owner/session', { method: 'GET' }, 'owner');
+      const res = await apiJson<any>('/api/owner/session', { method: 'GET', cache: 'no-store' }, 'owner');
       if (!res.ok) {
         ownerBearerToken = null;
       }

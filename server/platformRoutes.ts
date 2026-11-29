@@ -769,7 +769,8 @@ export function mountPlatformRoutes(
   configGetter: PlatformStoreConfigGetter
 ) {
   // Hydrate persistent platform state (owner hash, plans, billing settings) from Supabase once on cold start
-  app.use(['/api/owner', '/api/billing', '/api/team', '/api/payments'], async (_req, _res, next) => {
+  app.use(['/api/owner', '/api/billing', '/api/team', '/api/payments'], async (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     await ensurePlatformStateHydrated();
     next();
   });
