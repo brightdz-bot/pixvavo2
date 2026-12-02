@@ -38,13 +38,27 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function isMerchantRouteActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('banana') === '1' || params.get('banana') === 'true') return true;
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (pathname === '/banana' || pathname.startsWith('/banana/')) return true;
+    const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+    return hash === '#/banana' || hash.startsWith('#/banana/');
+  } catch {
+    return false;
+  }
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentStore, setCurrentStore] = useState<Store | null>(null);
   const [activeRole, setActiveRole] = useState<UserRole>('merchant');
   const [activeStaffMember, setActiveStaffMember] = useState<TeamMember | null>(null);
   const [demoOverride, setDemoOverride] = useState<boolean>(() => storage.isDemoOverride());
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => isMerchantRouteActive());
   const [currentSubdomain, setCurrentSubdomain] = useState<string>('bright-dz');
 
   const staffRole: StaffRole = activeStaffMember ? activeStaffMember.role : 'owner';
@@ -111,24 +125,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let mounted = true;
     let subscription: { unsubscribe: () => void } | null = null;
+    const blockingAuth = isMerchantRouteActive();
 
     async function initAuth() {
-      setIsLoading(true);
+      if (blockingAuth) {
+        setIsLoading(true);
+      }
       if (effectiveSupabaseMode && supabase) {
         try {
-          const [{ data: { session } }, resolved] = await Promise.all([
-            supabase.auth.getSession(),
-            storage.resolveStoreForRequest()
-          ]);
-          if (resolved.store && mounted) {
-            setCurrentStore(resolved.store);
-            setCurrentSubdomain(resolved.store.subdomain);
-          }
-          if (session?.user && mounted) {
-            await loadSupabaseUserData(session.user.id, session.user.email || '');
-          } else if (mounted) {
-            setCurrentUser(null);
-            setActiveRole('visitor');
+          if (blockingAuth) {
+            const [{ data: { session } }, resolved] = await Promise.all([
+              supabase.auth.getSession(),
+              storage.resolveStoreForRequest()
+            ]);
+            if (resolved.store && mounted) {
+              setCurrentStore(resolved.store);
+              setCurrentSubdomain(resolved.store.subdomain);
+            }
+            if (session?.user && mounted) {
+              await loadSupabaseUserData(session.user.id, session.user.email || '');
+            } else if (mounted) {
+              setCurrentUser(null);
+              setActiveRole('visitor');
+            }
+          } else {
+            // Public storefront / owner routes: render immediately without waiting for merchant auth;
+            // resolve store (deduplicated with PublicStorefront) and hydrate session in background.
+            setIsLoading(false);
+            storage
+              .resolveStoreForRequest()
+              .then(resolved => {
+                if (resolved.store && mounted) {
+                  setCurrentStore(prev => prev || resolved.store || null);
+                  setCurrentSubdomain(resolved.store.subdomain);
+                }
+              })
+              .catch(() => {});
+            supabase.auth
+              .getSession()
+              .then(({ data: { session } }) => {
+                if (!mounted) return;
+                if (session?.user) {
+                  void loadSupabaseUserData(session.user.id, session.user.email || '');
+                } else {
+                  setCurrentUser(null);
+                  setActiveRole('visitor');
+                }
+              })
+              .catch(() => {});
           }
         } catch (err) {
           console.error('Supabase init error:', err);

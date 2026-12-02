@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence, useScroll, useSpring } from 'motion/react';
 import { Store, LandingPage, DeliveryType, OrderStatus } from '../../types';
+import { resolveLocalWebpVariant } from '../../data/defaultAssets';
 import { ALGERIA_WILAYAS, formatDZD } from '../../data/wilayas';
 import {
   HEADING_FONTS,
@@ -60,8 +60,6 @@ import {
   Wallet,
   Upload
 } from 'lucide-react';
-
-const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 
 
 const UrgencyCountdown: React.FC<{ endsAt?: string; text?: string; accent: string; onAccent: string }> = ({
@@ -130,12 +128,45 @@ export const LandingPageView: React.FC<Props> = ({
   page,
   onBackToCatalog
 }) => {
-  const { scrollYProgress } = useScroll();
-  const smoothScrollProgress = useSpring(scrollYProgress, {
-    stiffness: 320,
-    damping: 32,
-    restDelta: 0.001
-  });
+  const scrollProgressBarRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    let rafId = 0;
+    const updateProgress = () => {
+      rafId = 0;
+      const bar = scrollProgressBarRef.current;
+      if (!bar) return;
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+      bar.style.transform = `scaleX(${ratio})`;
+    };
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(updateProgress);
+    };
+    updateProgress();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
+  useEffect(() => {
+    const heroSrc = page.mainImage || '';
+    if (!heroSrc || heroSrc.startsWith('data:') || typeof document === 'undefined') return;
+    const preferredHref = resolveLocalWebpVariant(heroSrc) || heroSrc;
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.as = 'image';
+    link.href = preferredHref;
+    link.setAttribute('fetchpriority', 'high');
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+    };
+  }, [page.mainImage]);
 
   const theme = page.theme;
   const offers = page.offers && page.offers.length > 0 ? page.offers : [];
@@ -1596,19 +1627,16 @@ export const LandingPageView: React.FC<Props> = ({
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             {onBackToCatalog && (
-              <motion.button
+              <button
                 type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.95 }}
-                transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                 onClick={onBackToCatalog}
-                className="p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-opacity hover:opacity-80 cursor-pointer"
+                className="p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-all duration-150 hover:opacity-80 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
                 style={{ borderColor: theme.borderColor, color: theme.textColor }}
                 title="عرض كل منتجات المتجر"
               >
                 <ArrowRight className="w-4 h-4" />
                 <span className="hidden sm:inline">المتجر</span>
-              </motion.button>
+              </button>
             )}
             <div
               className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm"
@@ -1619,6 +1647,9 @@ export const LandingPageView: React.FC<Props> = ({
                   src={store.logoUrl}
                   alt={store.name}
                   eager
+                  priority="auto"
+                  width={40}
+                  height={40}
                   fallback={<span>{store.name.slice(0, 1)}</span>}
                   className="w-full h-full object-cover"
                 />
@@ -1637,13 +1668,10 @@ export const LandingPageView: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <motion.button
+            <button
               type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
               onClick={() => scrollToElement('track-search-section')}
-              className="px-3 py-2 rounded-lg font-bold text-xs transition-shadow flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer hover:shadow-sm"
+              className="px-3 py-2 rounded-lg font-bold text-xs transition-all duration-150 flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.96]"
               style={{
                 backgroundColor: theme.softTintColor,
                 borderColor: theme.borderColor,
@@ -1652,26 +1680,24 @@ export const LandingPageView: React.FC<Props> = ({
             >
               <Search className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
               <span className="hidden sm:inline">تتبع طلبك</span>
-            </motion.button>
-            <motion.button
+            </button>
+            <button
               type="button"
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
               onClick={handleHeaderOrderClick}
-              className="text-white px-4 py-2 rounded-lg font-bold text-xs sm:text-sm transition-shadow shadow-md hover:shadow-lg flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-white px-4 py-2 rounded-lg font-bold text-xs sm:text-sm transition-all duration-150 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.96] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               style={{ backgroundColor: theme.primaryColor }}
             >
               <ShoppingCart className="w-3.5 h-3.5" />
               <span>أطلب الآن</span>
-            </motion.button>
+            </button>
           </div>
         </div>
-        <motion.div
+        <div
+          ref={scrollProgressBarRef}
           aria-hidden="true"
-          className="h-[2px] w-full origin-right opacity-85"
+          className="h-[2px] w-full origin-right opacity-85 will-change-transform"
           style={{
-            scaleX: smoothScrollProgress,
+            transform: 'scaleX(0)',
             backgroundColor: theme.primaryColor
           }}
         />
@@ -1701,6 +1727,8 @@ export const LandingPageView: React.FC<Props> = ({
                     src={activeImage}
                     alt={page.title}
                     eager
+                    priority="high"
+                    sizes="(max-width: 1024px) 100vw, 50vw"
                     onFinalError={() => setImgError(true)}
                     fallback={
                       <div className="flex flex-col items-center gap-2 text-slate-400">
@@ -1748,7 +1776,8 @@ export const LandingPageView: React.FC<Props> = ({
                         <SmartImage
                           src={imgUrl}
                           alt={`${page.title} ${idx + 1}`}
-                          eager
+                          priority="low"
+                          sizes="(max-width: 1024px) 25vw, 12vw"
                           fallback={
                             <div className="w-full h-16 flex items-center justify-center text-slate-300">
                               <ImageOff className="w-4 h-4" />
@@ -1820,13 +1849,10 @@ export const LandingPageView: React.FC<Props> = ({
                 {offers.map(offer => {
                   const isActive = selectedOffer?.id === offer.id;
                   return (
-                    <motion.div
+                    <div
                       key={offer.id}
-                      whileHover={{ y: -2 }}
-                      whileTap={{ scale: 0.985 }}
-                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                       onClick={() => setSelectedOfferId(offer.id)}
-                      className="p-3.5 rounded-xl border-2 flex items-center justify-between cursor-pointer transition-colors duration-200 relative overflow-hidden"
+                      className="p-3.5 rounded-xl border-2 flex items-center justify-between cursor-pointer transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] relative overflow-hidden"
                       style={{
                         backgroundColor: isActive ? theme.softTintColor : theme.surfaceColor,
                         borderColor: isActive ? theme.primaryColor : theme.borderColor,
@@ -1847,18 +1873,12 @@ export const LandingPageView: React.FC<Props> = ({
                           className="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0"
                           style={{ borderColor: theme.primaryColor }}
                         >
-                          <AnimatePresence initial={false}>
-                            {isActive && (
-                              <motion.div
-                                initial={{ scale: 0 }}
-                                animate={{ scale: 1 }}
-                                exit={{ scale: 0 }}
-                                transition={{ type: 'spring', stiffness: 520, damping: 28 }}
-                                className="w-2.5 h-2.5 rounded-full"
-                                style={{ backgroundColor: theme.primaryColor }}
-                              />
-                            )}
-                          </AnimatePresence>
+                          <div
+                            className={`w-2.5 h-2.5 rounded-full transition-transform duration-150 ${
+                              isActive ? 'scale-100' : 'scale-0'
+                            }`}
+                            style={{ backgroundColor: theme.primaryColor }}
+                          />
                         </div>
                         <div>
                           <h4 className="font-bold text-xs sm:text-sm">{offer.title}</h4>
@@ -1876,7 +1896,7 @@ export const LandingPageView: React.FC<Props> = ({
                           </span>
                         )}
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })}
               </div>
@@ -1891,32 +1911,22 @@ export const LandingPageView: React.FC<Props> = ({
               >
                 <div className="flex items-baseline justify-between">
                   <span className={`text-xs font-bold ${mutedTextClass}`}>السعر المختار الآن:</span>
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.span
-                      key={productPrice}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                      className="text-2xl font-black tabular-nums inline-block"
-                      style={{ color: theme.primaryColor }}
-                    >
-                      {formatDZD(productPrice)}
-                    </motion.span>
-                  </AnimatePresence>
+                  <span
+                    className="text-2xl font-black tabular-nums inline-block"
+                    style={{ color: theme.primaryColor }}
+                  >
+                    {formatDZD(productPrice)}
+                  </span>
                 </div>
-                <motion.button
+                <button
                   type="button"
-                  whileHover={{ y: -1.5 }}
-                  whileTap={{ scale: 0.98 }}
-                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                   onClick={() => scrollToElement('form-container')}
-                  className="w-full py-3.5 px-6 rounded-xl text-white font-extrabold text-sm sm:text-base text-center shadow-lg hover:shadow-xl transition-shadow flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 px-6 rounded-xl text-white font-extrabold text-sm sm:text-base text-center shadow-lg hover:shadow-xl hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer"
                   style={{ backgroundColor: theme.primaryColor }}
                 >
                   <ShoppingBag className="w-4 h-4" />
                   <span>اضغط هنا لتأكيد الطلب والدفع عند الاستلام</span>
-                </motion.button>
+                </button>
               </div>
             </div>
           </div>
@@ -2002,15 +2012,8 @@ export const LandingPageView: React.FC<Props> = ({
         }}
       >
         <div className="max-w-3xl mx-auto px-4 min-h-[540px]">
-          <AnimatePresence mode="wait" initial={false}>
           {!isTrackingMode ? (
-            <motion.div
-              key="checkout-mode"
-              initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, y: -8, filter: 'blur(2px)' }}
-              transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-            >
+            <div key="checkout-mode" className="sf-fade-in">
               {/* Inline Order Search Box */}
               <div
                 id="track-search-section"
@@ -2034,30 +2037,21 @@ export const LandingPageView: React.FC<Props> = ({
                     dir="ltr"
                     className={`w-full p-3 rounded-xl border text-sm text-center font-bold font-mono focus:outline-none transition-shadow ${subtleInputBg}`}
                   />
-                  <motion.button
+                  <button
                     type="button"
-                    whileTap={{ scale: 0.96 }}
                     onClick={handleSearchOrder}
                     disabled={isSearchingOrder}
-                    className="text-white px-5 py-3 rounded-xl font-bold text-sm shrink-0 transition-opacity cursor-pointer disabled:opacity-60"
+                    className="text-white px-5 py-3 rounded-xl font-bold text-sm shrink-0 transition-all active:scale-[0.96] cursor-pointer disabled:opacity-60"
                     style={{ backgroundColor: theme.primaryColor }}
                   >
                     {isSearchingOrder ? 'بحث...' : 'بحث'}
-                  </motion.button>
+                  </button>
                 </div>
-                <AnimatePresence>
-                  {searchError && (
-                    <motion.p
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                      className="text-xs font-bold text-rose-600"
-                    >
-                      {searchError}
-                    </motion.p>
-                  )}
-                </AnimatePresence>
+                {searchError && (
+                  <p className="text-xs font-bold text-rose-600 sf-fade-in">
+                    {searchError}
+                  </p>
+                )}
               </div>
 
               {/* Checkout Form Container */}
@@ -2085,20 +2079,12 @@ export const LandingPageView: React.FC<Props> = ({
                   </p>
                 </div>
 
-                <AnimatePresence>
-                  {formError && (
-                    <motion.div
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                      className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2"
-                    >
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{formError}</span>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {formError && (
+                  <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2 sf-fade-in">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{formError}</span>
+                  </div>
+                )}
 
                 <form
                   onSubmit={handleCheckoutSubmit}
@@ -2278,10 +2264,8 @@ export const LandingPageView: React.FC<Props> = ({
                       طريقة التوصيل <span className="text-rose-500">*</span>
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <motion.label
-                        whileTap={{ scale: 0.985 }}
-                        transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-                        className="flex items-center justify-between gap-2 p-3.5 rounded-xl border-2 cursor-pointer transition-colors duration-200"
+                      <label
+                        className="flex items-center justify-between gap-2 p-3.5 rounded-xl border-2 cursor-pointer transition-all duration-150 active:scale-[0.985]"
                         style={{
                           backgroundColor: deliveryType === 'home' ? theme.softTintColor : theme.surfaceColor,
                           borderColor: deliveryType === 'home' ? theme.primaryColor : theme.borderColor
@@ -2302,12 +2286,10 @@ export const LandingPageView: React.FC<Props> = ({
                         <span className="text-xs font-black tabular-nums" style={{ color: theme.primaryColor }}>
                           {homeFee === 0 ? 'مجاني' : formatDZD(homeFee)}
                         </span>
-                      </motion.label>
+                      </label>
 
-                      <motion.label
-                        whileTap={{ scale: 0.985 }}
-                        transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-                        className="flex items-center justify-between gap-2 p-3.5 rounded-xl border-2 cursor-pointer transition-colors duration-200"
+                      <label
+                        className="flex items-center justify-between gap-2 p-3.5 rounded-xl border-2 cursor-pointer transition-all duration-150 active:scale-[0.985]"
                         style={{
                           backgroundColor: deliveryType === 'stop' ? theme.softTintColor : theme.surfaceColor,
                           borderColor: deliveryType === 'stop' ? theme.primaryColor : theme.borderColor
@@ -2328,7 +2310,7 @@ export const LandingPageView: React.FC<Props> = ({
                         <span className="text-xs font-black tabular-nums" style={{ color: theme.primaryColor }}>
                           {stopFee === 0 ? 'مجاني' : formatDZD(stopFee)}
                         </span>
-                      </motion.label>
+                      </label>
                     </div>
                   </div>
 
@@ -2407,6 +2389,9 @@ export const LandingPageView: React.FC<Props> = ({
                           <SmartImage
                             src={activeOrderBump.imageUrl}
                             alt={activeOrderBump.title}
+                            priority="low"
+                            width={48}
+                            height={48}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -2681,18 +2666,9 @@ export const LandingPageView: React.FC<Props> = ({
                   >
                     <div className={`flex justify-between ${mutedTextClass}`}>
                       <span>سعر المنتج/العرض:</span>
-                      <AnimatePresence mode="popLayout" initial={false}>
-                        <motion.span
-                          key={productPrice}
-                          initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-                          className="font-bold inline-block"
-                        >
-                          {formatDZD(productPrice)}
-                        </motion.span>
-                      </AnimatePresence>
+                      <span className="font-bold inline-block">
+                        {formatDZD(productPrice)}
+                      </span>
                     </div>
                     {orderBumpPrice > 0 && activeOrderBump && (
                       <div className="flex justify-between font-bold" style={{ color: theme.primaryColor }}>
@@ -2708,48 +2684,31 @@ export const LandingPageView: React.FC<Props> = ({
                     )}
                     <div className={`flex justify-between ${mutedTextClass}`}>
                       <span>مصاريف التوصيل ({selectedWilaya.nameAr}):</span>
-                      <AnimatePresence mode="popLayout" initial={false}>
-                        <motion.span
-                          key={`${selectedWilaya.id}-${shippingCost}`}
-                          initial={{ opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ duration: 0.14, ease: EASE_OUT_EXPO }}
-                          className="font-bold inline-block"
-                          style={{ color: theme.primaryColor }}
-                        >
-                          {shippingCost === 0 ? 'مجاني' : formatDZD(shippingCost)}
-                        </motion.span>
-                      </AnimatePresence>
+                      <span
+                        className="font-bold inline-block"
+                        style={{ color: theme.primaryColor }}
+                      >
+                        {shippingCost === 0 ? 'مجاني' : formatDZD(shippingCost)}
+                      </span>
                     </div>
                     <div
                       className="pt-2 border-t flex justify-between text-base font-extrabold"
                       style={{ borderColor: theme.borderColor }}
                     >
                       <span>المجموع الكلي للدفع:</span>
-                      <AnimatePresence mode="popLayout" initial={false}>
-                        <motion.span
-                          key={grandTotal}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -6 }}
-                          transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
-                          className="text-xl inline-block"
-                          style={{ color: theme.primaryColor }}
-                        >
-                          {formatDZD(grandTotal)}
-                        </motion.span>
-                      </AnimatePresence>
+                      <span
+                        className="text-xl inline-block"
+                        style={{ color: theme.primaryColor }}
+                      >
+                        {formatDZD(grandTotal)}
+                      </span>
                     </div>
                   </div>
 
-                  <motion.button
+                  <button
                     type="submit"
-                    whileHover={{ y: -1.5 }}
-                    whileTap={{ scale: 0.98 }}
-                    transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
                     disabled={isSubmitting || page.stock <= 0}
-                    className="w-full py-4 px-6 rounded-xl text-white font-black text-base sm:text-lg shadow-xl hover:shadow-2xl transition-shadow flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full py-4 px-6 rounded-xl text-white font-black text-base sm:text-lg shadow-xl hover:shadow-2xl hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                     style={{ backgroundColor: theme.primaryColor }}
                   >
                     <CheckCircle2 className="w-5 h-5" />
@@ -2764,7 +2723,7 @@ export const LandingPageView: React.FC<Props> = ({
                         ? 'تأكيد الطلب وإرسال وصل بريدي موب'
                         : 'تأكيد الطلب الآن (الدفع عند الاستلام)'}
                     </span>
-                  </motion.button>
+                  </button>
                 </form>
               </div>
 
@@ -2797,53 +2756,36 @@ export const LandingPageView: React.FC<Props> = ({
                               style={{ color: theme.primaryColor }}
                             />
                           </button>
-                          <AnimatePresence initial={false}>
-                            {isOpen && (
-                              <motion.div
-                                initial={{ height: 0, opacity: 0 }}
-                                animate={{ height: 'auto', opacity: 1 }}
-                                exit={{ height: 0, opacity: 0 }}
-                                transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                                className="overflow-hidden"
-                              >
-                                <p className={`pt-2.5 text-xs sm:text-sm leading-relaxed ${mutedTextClass}`}>
-                                  {faq.answer}
-                                </p>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                          {isOpen && (
+                            <div className="overflow-hidden sf-fade-in">
+                              <p className={`pt-2.5 text-xs sm:text-sm leading-relaxed ${mutedTextClass}`}>
+                                {faq.answer}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
                   </div>
                 </div>
               )}
-            </motion.div>
+            </div>
           ) : (
             /* Order Tracking Container */
             trackedOrder && (
-              <motion.div
+              <div
                 key={`tracking-mode-${trackedOrder.orderNumber}`}
                 id="tracking-container"
-                initial={{ opacity: 0, y: 14, filter: 'blur(4px)' }}
-                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
-                transition={{ duration: 0.26, ease: EASE_OUT_EXPO }}
-                className="rounded-3xl p-6 sm:p-8 border-2 shadow-xl space-y-6"
+                className="rounded-3xl p-6 sm:p-8 border-2 shadow-xl space-y-6 sf-slide-up"
                 style={{
                   backgroundColor: theme.bgColor,
                   borderColor: theme.borderColor
                 }}
               >
                 <div className="text-center space-y-2 border-b pb-6" style={{ borderColor: theme.borderColor }}>
-                  <motion.div
-                    initial={{ scale: 0.6, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                    className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto"
-                  >
+                  <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto sf-modal-in">
                     <CheckCircle2 className="w-7 h-7" />
-                  </motion.div>
+                  </div>
                   {trackedOrder.status === 'new' && (
                     <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
                       <Check className="w-3.5 h-3.5" />
@@ -2916,36 +2858,22 @@ export const LandingPageView: React.FC<Props> = ({
                     </span>
                   </div>
 
-                  <AnimatePresence>
-                    {trackedEditSuccess && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                        className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center"
-                      >
-                        {trackedEditSuccess}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                  {trackedEditSuccess && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold text-center sf-fade-in">
+                      {trackedEditSuccess}
+                    </div>
+                  )}
 
-                  <AnimatePresence mode="wait" initial={false}>
                   {trackedOrder.status === 'new' && !isEditingTrackedOrder && (
-                    <motion.div
+                    <div
                       key="edit-order-trigger"
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-                      className="pt-2 border-t"
+                      className="pt-2 border-t sf-fade-in"
                       style={{ borderColor: theme.borderColor }}
                     >
-                      <motion.button
+                      <button
                         type="button"
-                        whileTap={{ scale: 0.985 }}
                         onClick={openTrackedOrderEditor}
-                        className="w-full py-2.5 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-shadow hover:shadow-xs cursor-pointer"
+                        className="w-full py-2.5 px-3 rounded-xl border font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-[0.985] hover:shadow-xs cursor-pointer"
                         style={{
                           backgroundColor: theme.surfaceColor,
                           borderColor: theme.primaryColor,
@@ -2954,19 +2882,15 @@ export const LandingPageView: React.FC<Props> = ({
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>تعديل المنتج / العرض أو الوجهة والتوصيل</span>
-                      </motion.button>
-                    </motion.div>
+                      </button>
+                    </div>
                   )}
 
                   {trackedOrder.status === 'new' && isEditingTrackedOrder && (
-                    <motion.form
+                    <form
                       key="edit-order-form"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
                       onSubmit={handleSaveTrackedOrderEdit}
-                      className="pt-3 border-t space-y-3"
+                      className="pt-3 border-t space-y-3 sf-fade-in"
                       style={{ borderColor: theme.borderColor }}
                     >
                       {trackedEditError && (
@@ -3121,9 +3045,8 @@ export const LandingPageView: React.FC<Props> = ({
                           إلغاء
                         </button>
                       </div>
-                    </motion.form>
+                    </form>
                   )}
-                  </AnimatePresence>
                 </div>
 
                 {trackedOrder.status === 'cancelled' ? (
@@ -3159,17 +3082,11 @@ export const LandingPageView: React.FC<Props> = ({
                       const isDone = idx <= activeIdx;
                       const Icon = stage.icon;
                       return (
-                        <motion.div
+                        <div
                           key={stage.title}
-                          initial={{ opacity: 0, x: 10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ duration: 0.22, delay: idx * 0.06, ease: EASE_OUT_EXPO }}
                           className="flex items-start gap-4"
                         >
-                          <motion.div
-                            initial={false}
-                            animate={{ scale: isDone ? [0.88, 1.08, 1] : 1 }}
-                            transition={{ duration: 0.28, ease: EASE_OUT_EXPO }}
+                          <div
                             className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 shadow-sm transition-colors duration-200"
                             style={
                               isDone
@@ -3178,7 +3095,7 @@ export const LandingPageView: React.FC<Props> = ({
                             }
                           >
                             <Icon className="w-4 h-4" />
-                          </motion.div>
+                          </div>
                           <div className="space-y-0.5">
                             <h4 className={`font-bold text-sm ${isDone ? '' : 'text-slate-400'}`}>
                               {stage.title}
@@ -3187,7 +3104,7 @@ export const LandingPageView: React.FC<Props> = ({
                               {stage.desc}
                             </p>
                           </div>
-                        </motion.div>
+                        </div>
                       );
                     })}
                   </div>
@@ -3195,10 +3112,7 @@ export const LandingPageView: React.FC<Props> = ({
 
                 <div className="pt-2 space-y-2.5">
                   {trackedOrder.status === 'new' && effectiveWhatsapp && (
-                    <motion.a
-                      whileHover={{ y: -1.5 }}
-                      whileTap={{ scale: 0.985 }}
-                      transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                    <a
                       href={
                         lastOrderWhatsappUrl ||
                         buildOrderConfirmationWhatsAppUrl(
@@ -3219,17 +3133,14 @@ export const LandingPageView: React.FC<Props> = ({
                       }
                       target="_blank"
                       rel="noreferrer"
-                      className="w-full py-3.5 bg-[#25D366] hover:bg-emerald-600 text-white font-extrabold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm shadow-md"
+                      className="w-full py-3.5 bg-[#25D366] hover:bg-emerald-600 text-white font-extrabold rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] flex items-center justify-center gap-2 text-sm shadow-md"
                     >
                       <MessageCircle className="w-5 h-5" />
                       <span>تأكيد الطلب الآن عبر واتساب</span>
-                    </motion.a>
+                    </a>
                   )}
 
-                  <motion.a
-                    whileHover={{ y: -1.5 }}
-                    whileTap={{ scale: 0.985 }}
-                    transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                  <a
                     href={buildOrderTrackingWhatsAppUrl(
                       effectiveWhatsapp,
                       store.name,
@@ -3245,7 +3156,7 @@ export const LandingPageView: React.FC<Props> = ({
                     )}
                     target="_blank"
                     rel="noreferrer"
-                    className={`w-full py-3 font-bold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm ${
+                    className={`w-full py-3 font-bold rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.985] flex items-center justify-center gap-2 text-sm ${
                       trackedOrder.status === 'new'
                         ? 'border hover:shadow-xs'
                         : 'bg-[#25D366] hover:bg-emerald-600 text-white shadow-md'
@@ -3262,25 +3173,23 @@ export const LandingPageView: React.FC<Props> = ({
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>تواصل معنا عبر واتساب لمتابعة الطلب</span>
-                  </motion.a>
+                  </a>
 
-                  <motion.button
+                  <button
                     type="button"
-                    whileTap={{ scale: 0.985 }}
                     onClick={() => setOrderPromptModalOpen(true)}
-                    className="w-full py-3 rounded-xl font-bold text-sm transition-shadow hover:shadow-xs border cursor-pointer"
+                    className="w-full py-3 rounded-xl font-bold text-sm transition-all active:scale-[0.985] hover:shadow-xs border cursor-pointer"
                     style={{
                       backgroundColor: theme.surfaceColor,
                       borderColor: theme.borderColor
                     }}
                   >
                     إجراء طلب جديد أو بحث آخر
-                  </motion.button>
+                  </button>
                 </div>
-              </motion.div>
+              </div>
             )
           )}
-          </AnimatePresence>
         </div>
       </section>
 
@@ -3297,6 +3206,7 @@ export const LandingPageView: React.FC<Props> = ({
               <SmartImage
                 src={imgUrl}
                 alt={`${page.title} - صورة تعريفية ${idx + 1}`}
+                priority="low"
                 className="block w-full h-auto m-0 p-0 select-none"
               />
             </div>
@@ -3324,19 +3234,14 @@ export const LandingPageView: React.FC<Props> = ({
       </footer>
 
       {/* Slim Sticky Quick-Order Bar (Visible only while the bottom detail images section is in view) */}
-      <AnimatePresence>
-        {showMobileStickyBar &&
-          detailImages.length > 0 &&
-          !isTrackingMode &&
-          !upsellOfferModalData &&
-          page.stock > 0 && (
-          <motion.div
+      {showMobileStickyBar &&
+        detailImages.length > 0 &&
+        !isTrackingMode &&
+        !upsellOfferModalData &&
+        page.stock > 0 && (
+          <div
             key="mobile-sticky-cta"
-            initial={{ y: 72, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 72, opacity: 0 }}
-            transition={{ duration: 0.18, ease: EASE_OUT_EXPO }}
-            className="fixed bottom-0 inset-x-0 z-40 border-t px-4 py-2.5 backdrop-blur-md shadow-[0_-6px_24px_rgba(15,23,42,0.12)]"
+            className="fixed bottom-0 inset-x-0 z-40 border-t px-4 py-2.5 backdrop-blur-md shadow-[0_-6px_24px_rgba(15,23,42,0.12)] sf-slide-up"
             style={{
               backgroundColor: theme.isDark
                 ? 'rgba(15, 23, 42, 0.96)'
@@ -3359,376 +3264,293 @@ export const LandingPageView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => scrollToElement('form-container')}
-                className="px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.97] transition-transform"
                 style={{ backgroundColor: theme.primaryColor }}
               >
                 <ShoppingCart className="w-3.5 h-3.5" />
                 <span>اطلب الآن</span>
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
 
       {/* 1-Click Post-Purchase Upsell Modal */}
-      <AnimatePresence>
-        {upsellOfferModalData && activePostPurchaseUpsell && (
-          <motion.div
-            key="upsell-modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto"
-          >
-            <motion.div
-              key="upsell-modal-card"
-              initial={{ opacity: 0, scale: 0.95, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 10 }}
-              transition={{ duration: 0.2, ease: EASE_OUT_EXPO }}
-              className="bg-white text-slate-900 rounded-3xl p-6 max-w-md w-full text-right space-y-4 shadow-2xl border border-slate-100 my-6"
-            >
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div className="flex items-center gap-2 text-emerald-700 text-xs font-extrabold">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>تم تسجيل طلبك #{upsellOfferModalData.orderNumber} بنجاح</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDeclinePostPurchaseUpsell}
-                  className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  title="متابعة طلبي"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+      {upsellOfferModalData && activePostPurchaseUpsell && (
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto sf-fade-in">
+          <div className="bg-white text-slate-900 rounded-3xl p-6 max-w-md w-full text-right space-y-4 shadow-2xl border border-slate-100 my-6 sf-modal-in">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-emerald-700 text-xs font-extrabold">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>تم تسجيل طلبك #{upsellOfferModalData.orderNumber} بنجاح</span>
               </div>
-
-              <div className="space-y-1">
-                <div className="text-xs font-extrabold flex items-center gap-1.5" style={{ color: theme.primaryColor }}>
-                  <Gift className="w-4 h-4" />
-                  <span>عرض حصري لطلبك الحالي — توصيل مجاني فوق نفس الطرد</span>
-                </div>
-                <h3 className="text-lg font-black text-slate-900 leading-snug">
-                  {activePostPurchaseUpsell.title}
-                </h3>
-                {activePostPurchaseUpsell.subtitle && (
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {activePostPurchaseUpsell.subtitle}
-                  </p>
-                )}
-              </div>
-
-              {activePostPurchaseUpsell.imageUrl && (
-                <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-50">
-                  <SmartImage
-                    src={activePostPurchaseUpsell.imageUrl}
-                    alt={activePostPurchaseUpsell.title}
-                    eager
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 tabular-nums">
-                <div>
-                  <div className="text-[11px] font-bold text-slate-500">السعر الإضافي الخاص:</div>
-                  <div className="flex items-baseline gap-2">
-                    <span
-                      className="text-xl font-black"
-                      style={{ color: theme.primaryColor }}
-                    >
-                      {formatDZD(activePostPurchaseUpsell.price)}
-                    </span>
-                    {activePostPurchaseUpsell.comparePrice &&
-                      activePostPurchaseUpsell.comparePrice > activePostPurchaseUpsell.price && (
-                        <span className="text-xs line-through text-slate-400">
-                          {formatDZD(activePostPurchaseUpsell.comparePrice)}
-                        </span>
-                      )}
-                  </div>
-                </div>
-                <div className="text-left text-[11px]">
-                  <div className="text-slate-500">الشحن الإضافي</div>
-                  <div className="font-black text-emerald-600">0 دج (مجاني)</div>
-                </div>
-              </div>
-
-              {upsellError && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
-                  {upsellError}
-                </div>
-              )}
-
-              <div className="space-y-2 pt-1">
-                <button
-                  type="button"
-                  disabled={isApplyingUpsell}
-                  onClick={handleAcceptPostPurchaseUpsell}
-                  className="w-full py-3.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                  style={{ backgroundColor: theme.primaryColor }}
-                >
-                  {isApplyingUpsell ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>جاري الإضافة إلى طلبك...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>إضافة إلى طلبي الحالي بضغطة واحدة</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={isApplyingUpsell}
-                  onClick={handleDeclinePostPurchaseUpsell}
-                  className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
-                >
-                  لا شكراً، متابعة طلبي الحالي فقط
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Success Modal */}
-      <AnimatePresence>
-        {successModalData && (
-          <motion.div
-            key="success-modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-          >
-            <motion.div
-              key="success-modal-card"
-              initial={{ opacity: 0, scale: 0.94, y: 16, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, scale: 0.96, y: 10, filter: 'blur(4px)' }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              className="bg-white text-slate-900 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-4 shadow-2xl"
-            >
-              <motion.div
-                initial={{ scale: 0.4, rotate: -15, opacity: 0 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                transition={{ type: 'spring', stiffness: 460, damping: 24, delay: 0.06 }}
-                className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto"
-              >
-                <Check className="w-8 h-8" />
-              </motion.div>
-              <h3 className="text-2xl font-black">تم تسجيل طلبك بنجاح!</h3>
-
-              <div className="bg-slate-50 p-4 rounded-2xl text-right space-y-2 border border-slate-100 text-sm">
-                <div className="flex justify-between items-center border-b pb-2">
-                  <span className="text-slate-500 font-medium">رقم الطلب:</span>
-                  <span className="font-bold font-mono" style={{ color: theme.primaryColor }}>
-                    {successModalData.orderNumber}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center border-b pb-2">
-                  <span className="text-slate-500 font-medium">المنتج / العرض:</span>
-                  <span className="font-bold text-xs">{successModalData.bundleDetails}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">حالة الطلب:</span>
-                  <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-bold">
-                    قيد التأكيد
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-1">
-                <p className="text-xs text-slate-500 font-medium">
-                  اضغط هنا لإرسال تأكيد الطلب عبر الواتساب:
-                </p>
-                <motion.a
-                  whileHover={{ y: -1.5 }}
-                  whileTap={{ scale: 0.98 }}
-                  href={successModalData.whatsappUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full py-3.5 bg-[#25D366] hover:bg-emerald-600 text-white font-extrabold rounded-xl transition-colors flex items-center justify-center gap-2 text-sm shadow-md"
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  <span>تأكيد الطلب الآن عبر واتساب</span>
-                </motion.a>
-              </div>
-
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.98 }}
-                onClick={handleProceedToTrackingFromSuccess}
-                className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors text-sm cursor-pointer"
-              >
-                الانتقال لمتابعة مراحل التتبع
-              </motion.button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Smart Header New Order Modal */}
-      <AnimatePresence>
-        {newOrderModalOpen && (
-          <motion.div
-            key="new-order-modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={e => {
-              if (e.target === e.currentTarget) setNewOrderModalOpen(false);
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          >
-            <motion.div
-              key="new-order-modal-card"
-              initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, scale: 0.96, y: 8, filter: 'blur(4px)' }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              className="bg-white text-slate-900 rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center space-y-4"
-            >
-              <div
-                className="w-12 h-12 rounded-full flex items-center justify-center mx-auto"
-                style={{ backgroundColor: theme.softTintColor, color: theme.primaryColor }}
-              >
-                <ShoppingCart className="w-6 h-6" />
-              </div>
-              <h3 className="text-lg font-black">تأكيد طلب جديد</h3>
-              <p className="text-sm text-slate-600">
-                هل أنت متأكد من رغبتك في الانتقال لطلب منتج جديد وإضافته؟
-              </p>
-              <div className="flex flex-col gap-2.5">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => resetToNewOrder('form-container')}
-                  className="w-full text-white py-2.5 rounded-xl font-bold text-sm shadow-md cursor-pointer"
-                  style={{ backgroundColor: theme.primaryColor }}
-                >
-                  الانتقال إلى صفحة الطلب
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => resetToNewOrder('offers-section')}
-                  className="w-full py-2.5 rounded-xl font-bold text-sm cursor-pointer"
-                  style={{ backgroundColor: theme.softTintColor, color: theme.primaryColor }}
-                >
-                  اختر الباقة المناسبة
-                </motion.button>
-                <button
-                  type="button"
-                  onClick={() => setNewOrderModalOpen(false)}
-                  className="w-full text-slate-500 hover:text-slate-700 py-1.5 text-xs font-semibold cursor-pointer"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Order Prompt Modal (Copy Order Number / New Order / Stay Tracking) */}
-      <AnimatePresence>
-        {orderPromptModalOpen && trackedOrder && (
-          <motion.div
-            key="order-prompt-modal-backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.18 }}
-            onClick={e => {
-              if (e.target === e.currentTarget) setOrderPromptModalOpen(false);
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-          >
-            <motion.div
-              key="order-prompt-modal-card"
-              initial={{ opacity: 0, scale: 0.94, y: 14, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-              exit={{ opacity: 0, scale: 0.96, y: 8, filter: 'blur(4px)' }}
-              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-              className="bg-white text-slate-900 rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center space-y-4"
-            >
               <button
                 type="button"
-                onClick={() => setOrderPromptModalOpen(false)}
-                className="float-left text-slate-400 hover:text-slate-600 cursor-pointer"
+                onClick={handleDeclinePostPurchaseUpsell}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                title="متابعة طلبي"
               >
                 <X className="w-4 h-4" />
               </button>
-              <div
-                className="w-12 h-12 rounded-full flex items-center justify-center mx-auto"
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-xs font-extrabold flex items-center gap-1.5" style={{ color: theme.primaryColor }}>
+                <Gift className="w-4 h-4" />
+                <span>عرض حصري لطلبك الحالي — توصيل مجاني فوق نفس الطرد</span>
+              </div>
+              <h3 className="text-lg font-black text-slate-900 leading-snug">
+                {activePostPurchaseUpsell.title}
+              </h3>
+              {activePostPurchaseUpsell.subtitle && (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {activePostPurchaseUpsell.subtitle}
+                </p>
+              )}
+            </div>
+
+            {activePostPurchaseUpsell.imageUrl && (
+              <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-[16/10] bg-slate-50">
+                <SmartImage
+                  src={activePostPurchaseUpsell.imageUrl}
+                  alt={activePostPurchaseUpsell.title}
+                  priority="auto"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 tabular-nums">
+              <div>
+                <div className="text-[11px] font-bold text-slate-500">السعر الإضافي الخاص:</div>
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className="text-xl font-black"
+                    style={{ color: theme.primaryColor }}
+                  >
+                    {formatDZD(activePostPurchaseUpsell.price)}
+                  </span>
+                  {activePostPurchaseUpsell.comparePrice &&
+                    activePostPurchaseUpsell.comparePrice > activePostPurchaseUpsell.price && (
+                      <span className="text-xs line-through text-slate-400">
+                        {formatDZD(activePostPurchaseUpsell.comparePrice)}
+                      </span>
+                    )}
+                </div>
+              </div>
+              <div className="text-left text-[11px]">
+                <div className="text-slate-500">الشحن الإضافي</div>
+                <div className="font-black text-emerald-600">0 دج (مجاني)</div>
+              </div>
+            </div>
+
+            {upsellError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {upsellError}
+              </div>
+            )}
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={isApplyingUpsell}
+                onClick={handleAcceptPostPurchaseUpsell}
+                className="w-full py-3.5 px-4 rounded-xl text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                style={{ backgroundColor: theme.primaryColor }}
+              >
+                {isApplyingUpsell ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>جاري الإضافة إلى طلبك...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>إضافة إلى طلبي الحالي بضغطة واحدة</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={isApplyingUpsell}
+                onClick={handleDeclinePostPurchaseUpsell}
+                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                لا شكراً، متابعة طلبي الحالي فقط
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Success Modal */}
+      {successModalData && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 sf-fade-in">
+          <div className="bg-white text-slate-900 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-4 shadow-2xl sf-modal-in">
+            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+              <Check className="w-8 h-8" />
+            </div>
+            <h3 className="text-2xl font-black">تم تسجيل طلبك بنجاح!</h3>
+
+            <div className="bg-slate-50 p-4 rounded-2xl text-right space-y-2 border border-slate-100 text-sm">
+              <div className="flex justify-between items-center border-b pb-2">
+                <span className="text-slate-500 font-medium">رقم الطلب:</span>
+                <span className="font-bold font-mono" style={{ color: theme.primaryColor }}>
+                  {successModalData.orderNumber}
+                </span>
+              </div>
+              <div className="flex justify-between items-center border-b pb-2">
+                <span className="text-slate-500 font-medium">المنتج / العرض:</span>
+                <span className="font-bold text-xs">{successModalData.bundleDetails}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500 font-medium">حالة الطلب:</span>
+                <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-bold">
+                  قيد التأكيد
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <p className="text-xs text-slate-500 font-medium">
+                اضغط هنا لإرسال تأكيد الطلب عبر الواتساب:
+              </p>
+              <a
+                href={successModalData.whatsappUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full py-3.5 bg-[#25D366] hover:bg-emerald-600 text-white font-extrabold rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:scale-[0.98] flex items-center justify-center gap-2 text-sm shadow-md"
+              >
+                <MessageCircle className="w-5 h-5" />
+                <span>تأكيد الطلب الآن عبر واتساب</span>
+              </a>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleProceedToTrackingFromSuccess}
+              className="w-full py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all active:scale-[0.98] text-sm cursor-pointer"
+            >
+              الانتقال لمتابعة مراحل التتبع
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Smart Header New Order Modal */}
+      {newOrderModalOpen && (
+        <div
+          onClick={e => {
+            if (e.target === e.currentTarget) setNewOrderModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 sf-fade-in"
+        >
+          <div className="bg-white text-slate-900 rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center space-y-4 sf-modal-in">
+            <div
+              className="w-12 h-12 rounded-full flex items-center justify-center mx-auto"
+              style={{ backgroundColor: theme.softTintColor, color: theme.primaryColor }}
+            >
+              <ShoppingCart className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black">تأكيد طلب جديد</h3>
+            <p className="text-sm text-slate-600">
+              هل أنت متأكد من رغبتك في الانتقال لطلب منتج جديد وإضافته؟
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => resetToNewOrder('form-container')}
+                className="w-full text-white py-2.5 rounded-xl font-bold text-sm shadow-md active:scale-[0.98] transition-transform cursor-pointer"
+                style={{ backgroundColor: theme.primaryColor }}
+              >
+                الانتقال إلى صفحة الطلب
+              </button>
+              <button
+                type="button"
+                onClick={() => resetToNewOrder('offers-section')}
+                className="w-full py-2.5 rounded-xl font-bold text-sm active:scale-[0.98] transition-transform cursor-pointer"
                 style={{ backgroundColor: theme.softTintColor, color: theme.primaryColor }}
               >
-                <Receipt className="w-6 h-6" />
-              </div>
-              <h3 className="text-lg font-black">معلومات طلبك الحالي</h3>
-              <p className="text-xs text-slate-500">
-                رقم الطلب الخاص بك (احتفظ به لتتبع طلبك لاحقاً):
-              </p>
-
-              <div
-                className="p-3 rounded-xl border flex items-center justify-between"
-                style={{ backgroundColor: theme.softTintColor, borderColor: theme.borderColor }}
+                اختر الباقة المناسبة
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewOrderModalOpen(false)}
+                className="w-full text-slate-500 hover:text-slate-700 py-1.5 text-xs font-semibold cursor-pointer"
               >
-                <span className="font-black text-base tracking-wider font-mono" style={{ color: theme.primaryColor }}>
-                  {trackedOrder.orderNumber}
-                </span>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.94 }}
-                  onClick={handleCopyOrderNumber}
-                  className="text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer min-w-[82px] justify-center"
-                  style={{ backgroundColor: theme.primaryColor }}
-                >
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={copiedOrderId ? 'copied' : 'copy'}
-                      initial={{ opacity: 0, y: 3 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -3 }}
-                      transition={{ duration: 0.14 }}
-                      className="flex items-center gap-1"
-                    >
-                      {copiedOrderId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedOrderId ? 'تم النسخ' : 'نسخ الرقم'}</span>
-                    </motion.span>
-                  </AnimatePresence>
-                </motion.button>
-              </div>
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
-              <div className="flex flex-col gap-2 pt-2">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => resetToNewOrder('form-container')}
-                  className="w-full text-white py-2.5 rounded-xl font-bold text-sm shadow-md cursor-pointer"
-                  style={{ backgroundColor: theme.primaryColor }}
-                >
-                  إجراء طلب جديد
-                </motion.button>
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setOrderPromptModalOpen(false)}
-                  className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-sm cursor-pointer"
-                >
-                  تتبع طلبه (البقاء على صفحة التتبع)
-                </motion.button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Order Prompt Modal (Copy Order Number / New Order / Stay Tracking) */}
+      {orderPromptModalOpen && trackedOrder && (
+        <div
+          onClick={e => {
+            if (e.target === e.currentTarget) setOrderPromptModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 sf-fade-in"
+        >
+          <div className="bg-white text-slate-900 rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-100 text-center space-y-4 sf-modal-in">
+            <button
+              type="button"
+              onClick={() => setOrderPromptModalOpen(false)}
+              className="float-left text-slate-400 hover:text-slate-600 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div
+              className="w-12 h-12 rounded-full flex items-center justify-center mx-auto"
+              style={{ backgroundColor: theme.softTintColor, color: theme.primaryColor }}
+            >
+              <Receipt className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black">معلومات طلبك الحالي</h3>
+            <p className="text-xs text-slate-500">
+              رقم الطلب الخاص بك (احتفظ به لتتبع طلبك لاحقاً):
+            </p>
+
+            <div
+              className="p-3 rounded-xl border flex items-center justify-between"
+              style={{ backgroundColor: theme.softTintColor, borderColor: theme.borderColor }}
+            >
+              <span className="font-black text-base tracking-wider font-mono" style={{ color: theme.primaryColor }}>
+                {trackedOrder.orderNumber}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyOrderNumber}
+                className="text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer min-w-[82px] justify-center active:scale-95 transition-transform"
+                style={{ backgroundColor: theme.primaryColor }}
+              >
+                <span className="flex items-center gap-1">
+                  {copiedOrderId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedOrderId ? 'تم النسخ' : 'نسخ الرقم'}</span>
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => resetToNewOrder('form-container')}
+                className="w-full text-white py-2.5 rounded-xl font-bold text-sm shadow-md active:scale-[0.98] transition-transform cursor-pointer"
+                style={{ backgroundColor: theme.primaryColor }}
+              >
+                إجراء طلب جديد
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderPromptModalOpen(false)}
+                className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-bold text-sm active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                تتبع طلبه (البقاء على صفحة التتبع)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

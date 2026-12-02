@@ -1,17 +1,47 @@
-import towelHolderMain from '../assets/images/towel_holder_main_1794947468150.jpg';
-import towelHolderBathroom from '../assets/images/towel_holder_bathroom_1794947470757.jpg';
-import towelHolderKitchen from '../assets/images/towel_holder_kitchen_1794947470776.jpg';
-import towelHolderDetail from '../assets/images/towel_holder_detail_1794947471692.jpg';
-import organizerShelfHero from '../assets/images/organizer_shelf_hero_1794947472306.jpg';
+import towelHolderMainJpg from '../assets/images/towel_holder_main_1794947468150.jpg';
+import towelHolderMainWebp from '../assets/images/towel_holder_main_1794947468150.webp';
+import towelHolderBathroomJpg from '../assets/images/towel_holder_bathroom_1794947470757.jpg';
+import towelHolderBathroomWebp from '../assets/images/towel_holder_bathroom_1794947470757.webp';
+import towelHolderKitchenJpg from '../assets/images/towel_holder_kitchen_1794947470776.jpg';
+import towelHolderKitchenWebp from '../assets/images/towel_holder_kitchen_1794947470776.webp';
+import towelHolderDetailJpg from '../assets/images/towel_holder_detail_1794947471692.jpg';
+import towelHolderDetailWebp from '../assets/images/towel_holder_detail_1794947471692.webp';
+import organizerShelfHeroJpg from '../assets/images/organizer_shelf_hero_1794947472306.jpg';
+import organizerShelfHeroWebp from '../assets/images/organizer_shelf_hero_1794947472306.webp';
 
 export const DEFAULT_ASSETS = {
-  towelHolderMain,
-  towelHolderBathroom,
-  towelHolderKitchen,
-  towelHolderDetail,
-  organizerShelfHero,
+  towelHolderMain: towelHolderMainJpg,
+  towelHolderBathroom: towelHolderBathroomJpg,
+  towelHolderKitchen: towelHolderKitchenJpg,
+  towelHolderDetail: towelHolderDetailJpg,
+  organizerShelfHero: organizerShelfHeroJpg,
   levitatingLampMain: '/assets/products/levitating-lamp-main.jpg',
   levitatingLampDesk: '/assets/products/levitating-lamp-desk.jpg',
   levitatingLampNight: '/assets/products/levitating-lamp-night.jpg',
   levitatingLampDetail: '/assets/products/levitating-lamp-detail.jpg'
 };
+
+/**
+ * Maps bundled JPEG asset URLs to their pre-generated WebP counterparts so
+ * <picture> serves crisp ~85%-smaller WebP while preserving JPEG fallback.
+ */
+const LOCAL_WEBP_MAP: Record<string, string> = {
+  [towelHolderMainJpg]: towelHolderMainWebp,
+  [towelHolderBathroomJpg]: towelHolderBathroomWebp,
+  [towelHolderKitchenJpg]: towelHolderKitchenWebp,
+  [towelHolderDetailJpg]: towelHolderDetailWebp,
+  [organizerShelfHeroJpg]: organizerShelfHeroWebp,
+  '/assets/products/levitating-lamp-main.jpg': '/assets/products/levitating-lamp-main.webp',
+  '/assets/products/levitating-lamp-desk.jpg': '/assets/products/levitating-lamp-desk.webp',
+  '/assets/products/levitating-lamp-night.jpg': '/assets/products/levitating-lamp-night.webp',
+  '/assets/products/levitating-lamp-detail.jpg': '/assets/products/levitating-lamp-detail.webp'
+};
+
+export function resolveLocalWebpVariant(url: string): string | null {
+  if (!url) return null;
+  if (LOCAL_WEBP_MAP[url]) return LOCAL_WEBP_MAP[url];
+  if (url.startsWith('/assets/products/') && /\.jpe?g$/i.test(url)) {
+    return url.replace(/\.jpe?g$/i, '.webp');
+  }
+  return null;
+}

@@ -3803,7 +3803,10 @@ export function createApiApp(): Express {
 
       const finalType = contentType.startsWith('image/') ? contentType : 'image/jpeg';
       res.setHeader('Content-Type', finalType);
-      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400'
+      );
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.status(200).send(Buffer.from(arrayBuf));
     } catch {

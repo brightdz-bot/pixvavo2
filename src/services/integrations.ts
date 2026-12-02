@@ -7,6 +7,7 @@ import {
   OrderStatus,
   StoreApiConfig
 } from '../types';
+import { getAlgeriaDateKey } from '../utils/algeriaTime';
 import { formatPlainDZD, getWilayaById } from '../data/wilayas';
 import { ECOTRACK_WILAYA_HUB, resolveOfficialEcotrackCommune } from '../data/ecotrackCommunes';
 import {
@@ -1809,7 +1810,7 @@ function doPost(e) {
     var abOrder = String(e.parameter.order || "").trim();
     var abTotal = parseFloat(e.parameter.totalPrice) || 0;
     var abStatus = String(e.parameter.status || "جديد").trim();
-    var nowIso = new Date().toISOString();
+    var nowDz = Utilities.formatDate(new Date(), "Africa/Algiers", "yyyy-MM-dd HH:mm:ss");
     var waFormula = generateAbandonedWhatsAppFormula(abPhone, abFullName, abOrder, abTotal);
 
     var abRows = abSheet.getDataRange().getValues();
@@ -1824,14 +1825,14 @@ function doPost(e) {
         if (abOrder) abSheet.getRange(rIdx, 8).setValue(abOrder);
         if (abTotal > 0) abSheet.getRange(rIdx, 9).setValue(abTotal);
         abSheet.getRange(rIdx, 11).setValue(waFormula);
-        abSheet.getRange(rIdx, 12).setValue(nowIso);
+        abSheet.getRange(rIdx, 12).setValue(nowDz);
         return ContentService.createTextOutput(JSON.stringify({"result": "abandoned_updated"}))
           .setMimeType(ContentService.MimeType.JSON);
       }
     }
 
     abSheet.appendRow([
-      new Date(),
+      nowDz,
       sessionId,
       abFullName,
       abPhone,
@@ -1842,7 +1843,7 @@ function doPost(e) {
       abTotal,
       abStatus,
       waFormula,
-      nowIso
+      nowDz
     ]);
     return ContentService.createTextOutput(JSON.stringify({"result": "abandoned_created"}))
       .setMimeType(ContentService.MimeType.JSON);
@@ -1861,7 +1862,7 @@ function doPost(e) {
       for (var s = 1; s < stRows.length; s++) {
         if (String(stRows[s][1] || "").trim() === stSessionId) {
           if (stVal) stSheet.getRange(s + 1, 10).setValue(stVal);
-          stSheet.getRange(s + 1, 12).setValue(new Date().toISOString());
+          stSheet.getRange(s + 1, 12).setValue(Utilities.formatDate(new Date(), "Africa/Algiers", "yyyy-MM-dd HH:mm:ss"));
           return ContentService.createTextOutput(JSON.stringify({"result": "abandoned_status_updated"}))
             .setMimeType(ContentService.MimeType.JSON);
         }
@@ -2016,7 +2017,7 @@ function doPost(e) {
   var discount = parseFloat(e.parameter.discount) || 0;
   var discountReason = e.parameter.discountReason || "";
   var trackingCode = e.parameter.trackingCode || "";
-  var date = new Date();
+  var date = Utilities.formatDate(new Date(), "Africa/Algiers", "yyyy-MM-dd HH:mm:ss");
   var nextRow = sheet.getLastRow() + 1;
 
   var formattedPhone = phone;
@@ -2405,7 +2406,7 @@ export function exportOrdersToCourierCsv(orders: Order[], filenamePrefix = 'orde
 
   const csvContent = '\uFEFF' + [headerLine, ...dataLines].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getAlgeriaDateKey(new Date());
   triggerFileDownload(blob, `${filenamePrefix}-${dateTag}.csv`);
 }
 
@@ -2450,6 +2451,6 @@ export function exportOrdersToExcel(orders: Order[], _storeName = 'Store', filen
 </html>`;
 
   const blob = new Blob(['\uFEFF', html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getAlgeriaDateKey(new Date());
   triggerFileDownload(blob, `${filenamePrefix}-${dateTag}.xls`);
 }

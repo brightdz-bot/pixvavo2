@@ -3,18 +3,40 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { AuthProvider, useAuth } from './services/authContext';
-import { RoleSwitcherBanner } from './components/common/RoleSwitcherBanner';
-import { MerchantDashboard } from './components/merchant/MerchantDashboard';
-import { PublicStorefront } from './components/storefront/PublicStorefront';
-import { PlatformOwnerDashboard } from './components/owner/PlatformOwnerDashboard';
-import { OrderConfirmPage } from './components/storefront/OrderConfirmPage';
 import {
   buildLandingPagePath,
   extractLandingSlugFromLocation,
   isPlatformDefaultHost
 } from './utils/urlRouting';
+
+const RoleSwitcherBanner = React.lazy(() =>
+  import('./components/common/RoleSwitcherBanner').then(m => ({ default: m.RoleSwitcherBanner }))
+);
+const MerchantDashboard = React.lazy(() =>
+  import('./components/merchant/MerchantDashboard').then(m => ({ default: m.MerchantDashboard }))
+);
+const PublicStorefront = React.lazy(() =>
+  import('./components/storefront/PublicStorefront').then(m => ({ default: m.PublicStorefront }))
+);
+const PlatformOwnerDashboard = React.lazy(() =>
+  import('./components/owner/PlatformOwnerDashboard').then(m => ({
+    default: m.PlatformOwnerDashboard
+  }))
+);
+const OrderConfirmPage = React.lazy(() =>
+  import('./components/storefront/OrderConfirmPage').then(m => ({ default: m.OrderConfirmPage }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="min-h-screen bg-[#fdfbf7] dark:bg-slate-950 flex items-center justify-center" dir="rtl">
+    <div className="flex flex-col items-center gap-3">
+      <div className="w-9 h-9 border-4 border-[#754b2d]/20 border-t-[#754b2d] rounded-full animate-spin" />
+      <span className="text-xs text-slate-500 font-bold">جارٍ التحميل...</span>
+    </div>
+  </div>
+);
 
 function extractOrderConfirmTokenFromUrl(): string | null {
   try {
@@ -163,57 +185,63 @@ function AppContent() {
 
   if (confirmOrderToken) {
     return (
-      <OrderConfirmPage
-        token={confirmOrderToken}
-        onReturnToStore={() => handleGoToStorefront()}
-      />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <OrderConfirmPage
+          token={confirmOrderToken}
+          onReturnToStore={() => handleGoToStorefront()}
+        />
+      </Suspense>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
       {!isSupabaseMode && currentView !== 'owner' && (
-        <RoleSwitcherBanner
-          currentView={currentView}
-          setCurrentView={view => {
-            try {
-              const url = new URL(window.location.href);
-              url.searchParams.delete('banana');
-              url.searchParams.delete('owner');
-              url.searchParams.delete('shop');
-              url.searchParams.delete('view');
-              if (view === 'owner') {
-                url.searchParams.delete('p');
-                url.pathname = '/owner';
-              } else if (view === 'merchant') {
-                url.searchParams.delete('p');
-                url.pathname = '/banana';
-              } else {
-                url.pathname = '/';
+        <Suspense fallback={null}>
+          <RoleSwitcherBanner
+            currentView={currentView}
+            setCurrentView={view => {
+              try {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('banana');
+                url.searchParams.delete('owner');
+                url.searchParams.delete('shop');
+                url.searchParams.delete('view');
+                if (view === 'owner') {
+                  url.searchParams.delete('p');
+                  url.pathname = '/owner';
+                } else if (view === 'merchant') {
+                  url.searchParams.delete('p');
+                  url.pathname = '/banana';
+                } else {
+                  url.pathname = '/';
+                }
+                window.history.pushState({}, '', url.toString());
+              } catch {
+                // ignore
               }
-              window.history.pushState({}, '', url.toString());
-            } catch {
-              // ignore
-            }
-            if (view === 'storefront') {
-              setInitialSlug(null);
-            }
-            setCurrentView(view);
-          }}
-        />
+              if (view === 'storefront') {
+                setInitialSlug(null);
+              }
+              setCurrentView(view);
+            }}
+          />
+        </Suspense>
       )}
 
       <div className="flex-1">
-        {currentView === 'owner' ? (
-          <PlatformOwnerDashboard onExitToStorefront={() => handleGoToStorefront()} />
-        ) : currentView === 'merchant' ? (
-          <MerchantDashboard onGoToStorefront={handleGoToStorefront} />
-        ) : (
-          <PublicStorefront
-            subdomain={currentStore?.subdomain || currentSubdomain}
-            initialSlug={initialSlug}
-          />
-        )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {currentView === 'owner' ? (
+            <PlatformOwnerDashboard onExitToStorefront={() => handleGoToStorefront()} />
+          ) : currentView === 'merchant' ? (
+            <MerchantDashboard onGoToStorefront={handleGoToStorefront} />
+          ) : (
+            <PublicStorefront
+              subdomain={currentStore?.subdomain || currentSubdomain}
+              initialSlug={initialSlug}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );
@@ -272,4 +300,3 @@ export default function App() {
     </AppErrorBoundary>
   );
 }
-

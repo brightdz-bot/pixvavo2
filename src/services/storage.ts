@@ -905,6 +905,23 @@ class StorageService {
     );
   }
 
+  private storeResolveCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      promise: Promise<{
+        store?: Store;
+        matchedBy?: 'custom_domain' | 'query_subdomain' | 'subdomain' | 'primary';
+        customDomainUnmapped?: boolean;
+        error?: string;
+      }>;
+    }
+  >();
+
+  invalidateStoreResolveCache(): void {
+    this.storeResolveCache.clear();
+  }
+
   async resolveStoreForRequest(options?: {
     hostname?: string;
     subdomainHint?: string;
@@ -918,49 +935,73 @@ class StorageService {
       options?.hostname ||
       (typeof window !== 'undefined' ? window.location.hostname : '');
     const bareHost = normalizeDomainHost(host);
+    const querySub = extractStoreSubdomainFromLocation() || '';
+    const cacheKey = `${this.useSupabase() ? 'sb' : 'loc'}::${bareHost}::${querySub}::${options?.subdomainHint || ''}`;
+    const now = Date.now();
+    const cached = this.storeResolveCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.promise;
+    }
 
-    // 1. Highest priority: independent custom domain mapped to a specific store
-    if (bareHost && !isPlatformDefaultHost(bareHost)) {
-      const byDomain = await this.getStoreByCustomDomain(bareHost);
-      if (byDomain) {
-        return { store: byDomain, matchedBy: 'custom_domain' };
+    const work = (async () => {
+      // 1. Highest priority: independent custom domain mapped to a specific store
+      if (bareHost && !isPlatformDefaultHost(bareHost)) {
+        const byDomain = await this.getStoreByCustomDomain(bareHost);
+        if (byDomain) {
+          return { store: byDomain, matchedBy: 'custom_domain' as const };
+        }
+        // Fall back to primary store so an unmapped custom domain still renders safely
+        const primaryRes = await this.getPrimaryStoreDetailed();
+        if (primaryRes.error) return { error: primaryRes.error };
+        return {
+          store: primaryRes.store,
+          matchedBy: 'primary' as const,
+          customDomainUnmapped: true
+        };
       }
-      // Fall back to primary store so an unmapped custom domain still renders safely
+
+      // 2. Explicit ?store=<subdomain> query parameter (for previewing multiple stores on platform host)
+      if (querySub) {
+        const byQuery = await this.getStoreBySubdomain(querySub);
+        if (byQuery) {
+          return { store: byQuery, matchedBy: 'query_subdomain' as const };
+        }
+      }
+
+      // 3. Explicit subdomain hint (e.g. merchant previewing their own store)
+      if (options?.subdomainHint) {
+        const byHint = await this.getStoreBySubdomain(options.subdomainHint);
+        if (byHint) {
+          return { store: byHint, matchedBy: 'subdomain' as const };
+        }
+      }
+
+      // 4. Default primary store
       const primaryRes = await this.getPrimaryStoreDetailed();
       if (primaryRes.error) return { error: primaryRes.error };
-      return {
-        store: primaryRes.store,
-        matchedBy: 'primary',
-        customDomainUnmapped: true
-      };
-    }
+      return { store: primaryRes.store, matchedBy: 'primary' as const };
+    })();
 
-    // 2. Explicit ?store=<subdomain> query parameter (for previewing multiple stores on platform host)
-    const querySub = extractStoreSubdomainFromLocation();
-    if (querySub) {
-      const byQuery = await this.getStoreBySubdomain(querySub);
-      if (byQuery) {
-        return { store: byQuery, matchedBy: 'query_subdomain' };
+    this.storeResolveCache.set(cacheKey, {
+      expiresAt: now + 20_000,
+      promise: work
+    });
+
+    work.then(res => {
+      if (res.error) {
+        this.storeResolveCache.delete(cacheKey);
       }
-    }
+    }).catch(() => {
+      this.storeResolveCache.delete(cacheKey);
+    });
 
-    // 3. Explicit subdomain hint (e.g. merchant previewing their own store)
-    if (options?.subdomainHint) {
-      const byHint = await this.getStoreBySubdomain(options.subdomainHint);
-      if (byHint) {
-        return { store: byHint, matchedBy: 'subdomain' };
-      }
-    }
-
-    // 4. Default primary store
-    const primaryRes = await this.getPrimaryStoreDetailed();
-    if (primaryRes.error) return { error: primaryRes.error };
-    return { store: primaryRes.store, matchedBy: 'primary' };
+    return work;
   }
 
   async saveStore(
     store: Store
   ): Promise<{ success: boolean; error?: string; store?: Store; needsDomainSql?: boolean }> {
+    this.invalidateStoreResolveCache();
     const cleanDomain = normalizeDomainHost(store.customDomain) || '';
 
     if (this.useSupabase() && supabase) {
@@ -1110,6 +1151,59 @@ class StorageService {
     } catch {
       return INITIAL_LANDING_PAGES;
     }
+  }
+
+  /**
+   * Lightweight catalog query for public storefront grid: selects only card-level
+   * columns (omits heavy gallery_images, detailImages, integrations JSON, reviews, FAQs)
+   * to slash initial payload and speed up LCP.
+   */
+  async getPublishedCatalogPages(storeId?: string): Promise<LandingPage[]> {
+    if (this.useSupabase() && supabase) {
+      if (storeId && !isUuid(storeId)) return [];
+      const catalogCols =
+        'id,store_id,slug,title,highlight_title,description,category,stock,badge_text,main_image,offers,is_published,created_at,updated_at';
+      let query = supabase
+        .from('landing_pages')
+        .select(catalogCols)
+        .eq('is_published', true);
+      if (storeId) query = query.eq('store_id', storeId);
+      const { data, error } = await query.order('created_at', { ascending: false });
+      if (error) {
+        // Safe fallback to full query if schema differs
+        const all = await this.getLandingPages(storeId);
+        return all.filter(p => p.isPublished);
+      }
+      return (data || []).map(mapDbLandingPage);
+    }
+    return this.getLocalLandingPages(storeId).filter(p => p.isPublished);
+  }
+
+  /**
+   * Fetches a single published landing page with all details (gallery, detailImages,
+   * theme, variants, reviews, FAQs, upsells) for direct product landing visits.
+   */
+  async getPublishedLandingPageBySlug(
+    storeId: string,
+    slug: string
+  ): Promise<LandingPage | undefined> {
+    const clean = slug.trim().toLowerCase();
+    if (!clean) return undefined;
+    if (this.useSupabase() && supabase) {
+      if (!isUuid(storeId)) return undefined;
+      const { data, error } = await supabase
+        .from('landing_pages')
+        .select('*')
+        .eq('store_id', storeId)
+        .eq('is_published', true)
+        .ilike('slug', clean)
+        .maybeSingle();
+      if (error || !data) return undefined;
+      return mapDbLandingPage(data);
+    }
+    return this.getLocalLandingPages(storeId).find(
+      p => p.isPublished && p.slug.toLowerCase() === clean
+    );
   }
 
   async getLandingPageBySlug(slug: string): Promise<LandingPage | undefined> {

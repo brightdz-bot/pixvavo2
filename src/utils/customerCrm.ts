@@ -1,5 +1,6 @@
 import { AbandonedOrder, BlacklistEntry, Order } from '../types';
 import { normalizePhoneCanonical } from '../services/integrations';
+import { getAlgeriaDateKey } from './algeriaTime';
 
 export type CustomerSegment = 'blocked' | 'vip' | 'risk' | 'regular' | 'lead';
 
@@ -259,7 +260,7 @@ export function buildCustomersCsvContent(customers: CustomerProfile[]): string {
     c.abandonedCount,
     c.deliveryRate !== null ? `${c.deliveryRate}%` : '-',
     c.lifetimeSpend,
-    c.lastOrderAt ? new Date(c.lastOrderAt).toISOString().slice(0, 10) : ''
+    c.lastOrderAt ? getAlgeriaDateKey(c.lastOrderAt) : ''
   ]);
 
   return [headers, ...rows].map(row => row.map(escapeCsvCell).join(',')).join('\n');
@@ -272,7 +273,7 @@ export function exportCustomersToCsv(customers: CustomerProfile[], filePrefix = 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${filePrefix}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `${filePrefix}-${getAlgeriaDateKey(new Date())}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

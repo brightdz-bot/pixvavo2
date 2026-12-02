@@ -196,15 +196,17 @@ export function buildMerchantAlertText(
   if (payload.eventType === 'test') {
     const nowTime = new Date().toLocaleTimeString('ar-DZ', {
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      hour12: false,
+      timeZone: 'Africa/Algiers'
     });
     if (compact) {
-      return `رسالة تجريبية من ${storeTitle} (${nowTime}): تنبيهات الطلبات مفعلة بنجاح.`;
+      return `رسالة تجريبية من ${storeTitle} (${nowTime} بتوقيت الجزائر): تنبيهات الطلبات مفعلة بنجاح.`;
     }
     return (
       `تنبيه تجريبي ناجح — ${storeTitle}\n` +
       `تم ربط هذه القناة بنجاح لاستقبال إشعارات الطلبات الجديدة ووصولات الدفع والطلبات المتروكة.\n` +
-      `الوقت: ${nowTime}`
+      `الوقت (توقيت الجزائر): ${nowTime}`
     );
   }
 

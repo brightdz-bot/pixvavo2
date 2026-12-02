@@ -36,14 +36,22 @@ export const googleFontsHref = (fonts: FontOption[]): string =>
     .map(g => `family=${g}`)
     .join('&')}&display=swap`;
 
-/** Injects (once per href) a stylesheet link for the given fonts. */
+const PRELOADED_FONT_IDS = new Set(['reem-kufi', 'plex-arabic', 'cairo']);
+
+/** Injects (once per href) a non-blocking stylesheet link for custom fonts not preloaded in index.html. */
 export const loadFonts = (fonts: FontOption[]): void => {
   if (typeof document === 'undefined') return;
-  const href = googleFontsHref(fonts);
+  const extraFonts = fonts.filter(f => !PRELOADED_FONT_IDS.has(f.id));
+  if (extraFonts.length === 0) return;
+  const href = googleFontsHref(extraFonts);
   if (document.querySelector(`link[data-sf-fonts="${href}"]`)) return;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
   link.href = href;
+  link.media = 'print';
+  link.onload = () => {
+    link.media = 'all';
+  };
   link.setAttribute('data-sf-fonts', href);
   document.head.appendChild(link);
 };

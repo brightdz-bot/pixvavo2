@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { useAuth } from '../../services/authContext';
 import { storage } from '../../services/storage';
 import {
@@ -16,18 +16,40 @@ import {
 import { ALGERIA_WILAYAS } from '../../data/wilayas';
 import { isUnlimitedLimit, resolvePlanById } from '../../data/plans';
 import { platformApi } from '../../services/platformApi';
-import { OverviewTab } from './OverviewTab';
-import { LandingPagesTab } from './LandingPagesTab';
-import { OrdersTab } from './OrdersTab';
-import { AbandonedOrdersTab, ConvertAbandonedPayload } from './AbandonedOrdersTab';
-import { CustomersTab } from './CustomersTab';
-import { ApiConfigTab } from './ApiConfigTab';
-import { SettingsTab } from './SettingsTab';
-import { BillingTab } from './BillingTab';
-import { TeamTab } from './TeamTab';
+import type { ConvertAbandonedPayload } from './AbandonedOrdersTab';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { LoginModal } from '../visitor/LoginModal';
 import { applyBrowserBranding } from '../../services/branding';
+
+const OverviewTab = React.lazy(() =>
+  import('./OverviewTab').then(m => ({ default: m.OverviewTab }))
+);
+const LandingPagesTab = React.lazy(() =>
+  import('./LandingPagesTab').then(m => ({ default: m.LandingPagesTab }))
+);
+const OrdersTab = React.lazy(() =>
+  import('./OrdersTab').then(m => ({ default: m.OrdersTab }))
+);
+const AbandonedOrdersTab = React.lazy(() =>
+  import('./AbandonedOrdersTab').then(m => ({ default: m.AbandonedOrdersTab }))
+);
+const CustomersTab = React.lazy(() =>
+  import('./CustomersTab').then(m => ({ default: m.CustomersTab }))
+);
+const ApiConfigTab = React.lazy(() =>
+  import('./ApiConfigTab').then(m => ({ default: m.ApiConfigTab }))
+);
+const SettingsTab = React.lazy(() =>
+  import('./SettingsTab').then(m => ({ default: m.SettingsTab }))
+);
+const BillingTab = React.lazy(() =>
+  import('./BillingTab').then(m => ({ default: m.BillingTab }))
+);
+const TeamTab = React.lazy(() =>
+  import('./TeamTab').then(m => ({ default: m.TeamTab }))
+);
+const LoginModal = React.lazy(() =>
+  import('../visitor/LoginModal').then(m => ({ default: m.LoginModal }))
+);
 import {
   ORDER_STAGE_LABELS,
   ABANDONED_STAGE_LABELS,
@@ -1468,11 +1490,15 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
   if (isSupabaseMode && !currentUser) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6 text-center">
-        <LoginModal
-          isOpen={loginModalOpen}
-          onClose={() => setLoginModalOpen(false)}
-          onSuccess={() => setLoginModalOpen(false)}
-        />
+        {loginModalOpen && (
+          <Suspense fallback={null}>
+            <LoginModal
+              isOpen={loginModalOpen}
+              onClose={() => setLoginModalOpen(false)}
+              onSuccess={() => setLoginModalOpen(false)}
+            />
+          </Suspense>
+        )}
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl p-8 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-600 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
@@ -1662,11 +1688,15 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col md:flex-row transition-colors">
-      <LoginModal
-        isOpen={loginModalOpen}
-        onClose={() => setLoginModalOpen(false)}
-        onSuccess={() => setLoginModalOpen(false)}
-      />
+      {loginModalOpen && (
+        <Suspense fallback={null}>
+          <LoginModal
+            isOpen={loginModalOpen}
+            onClose={() => setLoginModalOpen(false)}
+            onSuccess={() => setLoginModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {toastMessage && (
         <div className="fixed bottom-5 left-5 z-50 p-4 rounded-xl bg-slate-900 text-white dark:bg-emerald-600 shadow-2xl flex items-center gap-2.5 text-xs font-bold border border-slate-700">
@@ -1898,7 +1928,14 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
           )}
 
           {!isDataLoading && (
-            <>
+            <Suspense
+              fallback={
+                <div className="p-12 text-center space-y-3">
+                  <Loader2 className="w-7 h-7 text-emerald-600 animate-spin mx-auto" />
+                  <p className="text-xs text-slate-500">جارٍ تحميل القسم...</p>
+                </div>
+              }
+            >
               {activeTab === 'overview' && staffRole === 'owner' && (
                 <OverviewTab
                   store={store}
@@ -2059,7 +2096,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                   onSaveStoreExtras={handleSaveStoreExtras}
                 />
               )}
-            </>
+            </Suspense>
           )}
         </div>
       </main>
