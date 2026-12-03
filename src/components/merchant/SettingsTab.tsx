@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import {
   HEADING_FONTS,
   BODY_FONTS,
@@ -17,6 +17,10 @@ import {
 import { resizeImageToDataUrl, applyBrowserBranding } from '../../services/branding';
 import { CUSTOM_DOMAIN_SQL_MIGRATION_SNIPPET } from '../../services/storage';
 import { isValidCustomDomain, normalizeDomainHost } from '../../utils/urlRouting';
+
+const ImageRepositionModal = React.lazy(() =>
+  import('../common/ImageRepositionModal').then(m => ({ default: m.ImageRepositionModal }))
+);
 import {
   Palette,
   Truck,
@@ -39,7 +43,8 @@ import {
   Upload,
   Globe,
   Database,
-  AlertCircle
+  AlertCircle,
+  Move
 } from 'lucide-react';
 
 interface Props {
@@ -172,7 +177,12 @@ export const SettingsTab: React.FC<Props> = ({
     }
   }, [apiConfig?.storeId, apiConfig?.updatedAt]);
 
-  const handleBrandingFileUpload = async (
+  const [brandingCropState, setBrandingCropState] = useState<{
+    target: 'logo' | 'favicon';
+    source: File | string;
+  } | null>(null);
+
+  const handleBrandingFileUpload = (
     e: React.ChangeEvent<HTMLInputElement>,
     target: 'logo' | 'favicon'
   ) => {
@@ -180,15 +190,23 @@ export const SettingsTab: React.FC<Props> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) {
-      setBrandingUploadError('حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 4 ميغابايت.');
+    if (file.size > 6 * 1024 * 1024) {
+      setBrandingUploadError('حجم الصورة كبير جداً، يرجى اختيار صورة أقل من 6 ميغابايت.');
       return;
     }
+    setBrandingCropState({ target, source: file });
+  };
+
+  const handleApplyOriginalBrandingFile = async () => {
+    if (!brandingCropState) return;
+    const { target, source } = brandingCropState;
+    setBrandingCropState(null);
+    if (!(source instanceof File)) return;
     try {
       const dataUrl =
         target === 'favicon'
-          ? await resizeImageToDataUrl(file, 128, true)
-          : await resizeImageToDataUrl(file, 320, false);
+          ? await resizeImageToDataUrl(source, 128, true)
+          : await resizeImageToDataUrl(source, 320, false);
       if (target === 'favicon') {
         setFaviconUrl(dataUrl);
       } else {
@@ -656,15 +674,28 @@ export const SettingsTab: React.FC<Props> = ({
                       className="hidden"
                     />
                   </label>
-                  {logoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setLogoUrl('')}
-                      title="إزالة صورة المتجر"
-                      className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:hover:bg-rose-950/40 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  {logoUrl.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrandingCropState({ target: 'logo', source: logoUrl.trim() })
+                        }
+                        title="تحريك وضبط شعار المتجر"
+                        className="px-2.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Move className="w-3.5 h-3.5" />
+                        <span>تحريك</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLogoUrl('')}
+                        title="إزالة صورة المتجر"
+                        className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -717,15 +748,28 @@ export const SettingsTab: React.FC<Props> = ({
                       className="hidden"
                     />
                   </label>
-                  {faviconUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setFaviconUrl('')}
-                      title="إزالة أيقونة التبويب"
-                      className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:hover:bg-rose-950/40 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  {faviconUrl.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBrandingCropState({ target: 'favicon', source: faviconUrl.trim() })
+                        }
+                        title="تحريك وضبط أيقونة التبويب"
+                        className="px-2.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Move className="w-3.5 h-3.5" />
+                        <span>تحريك</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFaviconUrl('')}
+                        title="إزالة أيقونة التبويب"
+                        className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1366,6 +1410,43 @@ export const SettingsTab: React.FC<Props> = ({
             </div>
           </div>
         </div>
+      )}
+      {brandingCropState && (
+        <Suspense fallback={null}>
+          <ImageRepositionModal
+            isOpen={Boolean(brandingCropState)}
+            source={brandingCropState.source}
+            title={
+              brandingCropState.target === 'logo'
+                ? 'تحريك وضبط شعار المتجر'
+                : 'تحريك وضبط أيقونة التبويب (Favicon)'
+            }
+            subtitle={
+              brandingCropState.target === 'logo'
+                ? 'حرّك وقرّب الشعار ليظهر بشكل مثالي داخل الدائرة العلوية لمتجرك.'
+                : 'اضبط تموضع الأيقونة المربعة لتظهر بوضوح في تبويب المتصفح.'
+            }
+            defaultAspect="1:1"
+            allowAspectSwitch={false}
+            circularMask={brandingCropState.target === 'logo'}
+            maxOutputSize={brandingCropState.target === 'favicon' ? 128 : 320}
+            preserveTransparency
+            onUseOriginal={
+              brandingCropState.source instanceof File
+                ? handleApplyOriginalBrandingFile
+                : undefined
+            }
+            onCancel={() => setBrandingCropState(null)}
+            onApply={dataUrl => {
+              if (brandingCropState.target === 'favicon') {
+                setFaviconUrl(dataUrl);
+              } else {
+                setLogoUrl(dataUrl);
+              }
+              setBrandingCropState(null);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

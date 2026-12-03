@@ -17,7 +17,7 @@ function supportsWebpCanvasEncoding(): boolean {
   return cachedSupportsWebpEncode;
 }
 
-function encodeCanvasOptimized(
+export function encodeCanvasOptimized(
   canvas: HTMLCanvasElement,
   options: { preserveTransparency?: boolean; quality?: number } = {}
 ): string {

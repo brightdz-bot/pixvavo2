@@ -53,12 +53,19 @@ import {
   TicketPercent,
   MapPin,
   ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Gift,
   Sparkles,
   Loader2,
   CreditCard,
   Wallet,
-  Upload
+  Upload,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  RotateCcw
 } from 'lucide-react';
 
 
@@ -174,11 +181,109 @@ export const LandingPageView: React.FC<Props> = ({
 
   const allGallery = useMemo(() => {
     const imgs = [page.mainImage, ...(page.galleryImages || [])].filter(Boolean);
-    return Array.from(new Set(imgs)).slice(0, 4);
+    return Array.from(new Set(imgs)).slice(0, 5);
   }, [page.mainImage, page.galleryImages]);
 
   const [activeImage, setActiveImage] = useState<string>(page.mainImage || allGallery[0] || '');
   const [imgError, setImgError] = useState(false);
+
+  // Interactive hero swipe/drag & fullscreen zoom/pan lightbox
+  const [galleryDragX, setGalleryDragX] = useState(0);
+  const [isGalleryDragging, setIsGalleryDragging] = useState(false);
+  const gallerySwipeRef = useRef<{ pointerId: number; startX: number; startY: number; moved: boolean } | null>(null);
+
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [lightboxPan, setLightboxPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isLightboxDragging, setIsLightboxDragging] = useState(false);
+  const lightboxDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    panStartX: number;
+    panStartY: number;
+  } | null>(null);
+  const lightboxSwipeDeltaRef = useRef(0);
+
+  const activeGalleryIndex = useMemo(() => {
+    const idx = allGallery.indexOf(activeImage);
+    return idx >= 0 ? idx : 0;
+  }, [allGallery, activeImage]);
+
+  const selectGalleryIndex = (targetIdx: number) => {
+    if (allGallery.length === 0) return;
+    const normalized = ((targetIdx % allGallery.length) + allGallery.length) % allGallery.length;
+    setActiveImage(allGallery[normalized]);
+    setImgError(false);
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
+  };
+
+  const clampLightboxPan = (x: number, y: number, zoom: number) => {
+    const maxOffset = Math.max(0, (zoom - 1) * 240);
+    return {
+      x: Math.max(-maxOffset, Math.min(maxOffset, x)),
+      y: Math.max(-maxOffset, Math.min(maxOffset, y))
+    };
+  };
+
+  const updateLightboxZoom = (nextZoom: number) => {
+    const clamped = Math.max(1, Math.min(3, Math.round(nextZoom * 20) / 20));
+    setLightboxZoom(clamped);
+    setLightboxPan(prev => clampLightboxPan(prev.x, prev.y, clamped));
+  };
+
+  const nudgeLightboxPan = (dx: number, dy: number) => {
+    setLightboxPan(prev => clampLightboxPan(prev.x + dx, prev.y + dy, lightboxZoom));
+  };
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setLightboxZoom(z => {
+          const next = Math.min(3, Math.round((z + 0.25) * 20) / 20);
+          setLightboxPan(p => clampLightboxPan(p.x, p.y, next));
+          return next;
+        });
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        setLightboxZoom(z => {
+          const next = Math.max(1, Math.round((z - 0.25) * 20) / 20);
+          setLightboxPan(p => clampLightboxPan(p.x, p.y, next));
+          return next;
+        });
+      } else if (lightboxZoom > 1) {
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setLightboxPan(p => clampLightboxPan(p.x, p.y + 36, lightboxZoom));
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setLightboxPan(p => clampLightboxPan(p.x, p.y - 36, lightboxZoom));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setLightboxPan(p => clampLightboxPan(p.x + 36, p.y, lightboxZoom));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setLightboxPan(p => clampLightboxPan(p.x - 36, p.y, lightboxZoom));
+        }
+      } else if (allGallery.length > 1) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          selectGalleryIndex(activeGalleryIndex + 1);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          selectGalleryIndex(activeGalleryIndex - 1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen, lightboxZoom, allGallery.length, activeGalleryIndex]);
+
   const [selectedOfferId, setSelectedOfferId] = useState<string>(defaultOffer?.id || '');
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
@@ -1710,34 +1815,124 @@ export const LandingPageView: React.FC<Props> = ({
             {/* Media Showcase */}
             <div className="space-y-4">
               <div
-                className="relative rounded-2xl overflow-hidden shadow-xl border-4 w-full h-[360px] sm:h-[440px] flex items-center justify-center"
-                style={{ backgroundColor: theme.surfaceColor, borderColor: theme.surfaceColor }}
+                tabIndex={0}
+                onKeyDown={e => {
+                  if (allGallery.length <= 1) return;
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    selectGalleryIndex(activeGalleryIndex + 1);
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    selectGalleryIndex(activeGalleryIndex - 1);
+                  }
+                }}
+                onPointerDown={e => {
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  if (!activeImage || imgError) return;
+                  gallerySwipeRef.current = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    moved: false
+                  };
+                  setIsGalleryDragging(true);
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore capture failure
+                  }
+                }}
+                onPointerMove={e => {
+                  const swipe = gallerySwipeRef.current;
+                  if (!swipe || swipe.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - swipe.startX;
+                  const dy = e.clientY - swipe.startY;
+                  if (!swipe.moved && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 12) {
+                    // Yield to vertical page scroll
+                    gallerySwipeRef.current = null;
+                    setIsGalleryDragging(false);
+                    setGalleryDragX(0);
+                    return;
+                  }
+                  if (Math.abs(dx) > 8) swipe.moved = true;
+                  if (allGallery.length > 1) {
+                    setGalleryDragX(Math.max(-140, Math.min(140, dx)));
+                  }
+                }}
+                onPointerUp={e => {
+                  const swipe = gallerySwipeRef.current;
+                  if (!swipe || swipe.pointerId !== e.pointerId) return;
+                  const dx = e.clientX - swipe.startX;
+                  const wasMoved = swipe.moved;
+                  gallerySwipeRef.current = null;
+                  setIsGalleryDragging(false);
+                  setGalleryDragX(0);
+                  if (allGallery.length > 1 && Math.abs(dx) >= 45) {
+                    // In RTL: swiping right advances to next image, swiping left goes back
+                    if (dx > 0) {
+                      selectGalleryIndex(activeGalleryIndex + 1);
+                    } else {
+                      selectGalleryIndex(activeGalleryIndex - 1);
+                    }
+                  } else if (!wasMoved && activeImage && !imgError) {
+                    setLightboxZoom(1);
+                    setLightboxPan({ x: 0, y: 0 });
+                    setLightboxOpen(true);
+                  }
+                }}
+                onPointerCancel={() => {
+                  gallerySwipeRef.current = null;
+                  setIsGalleryDragging(false);
+                  setGalleryDragX(0);
+                }}
+                className={`group relative rounded-2xl overflow-hidden shadow-xl border-4 w-full h-[360px] sm:h-[440px] flex items-center justify-center select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/60 ${
+                  allGallery.length > 1
+                    ? isGalleryDragging
+                      ? 'cursor-grabbing'
+                      : 'cursor-grab'
+                    : activeImage && !imgError
+                    ? 'cursor-zoom-in'
+                    : ''
+                }`}
+                style={{
+                  backgroundColor: theme.surfaceColor,
+                  borderColor: theme.surfaceColor,
+                  touchAction: 'pan-y'
+                }}
               >
                 {page.badgeText && (
                   <span
-                    className="absolute top-4 right-4 z-10 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1"
+                    className="absolute top-4 right-4 z-10 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1 pointer-events-none"
                     style={{ backgroundColor: theme.accentColor }}
                   >
                     <Flame className="w-3.5 h-3.5" />
                     <span>{page.badgeText}</span>
                   </span>
                 )}
+
                 {activeImage && !imgError ? (
-                  <SmartImage
-                    src={activeImage}
-                    alt={page.title}
-                    eager
-                    priority="high"
-                    sizes="(max-width: 1024px) 100vw, 50vw"
-                    onFinalError={() => setImgError(true)}
-                    fallback={
-                      <div className="flex flex-col items-center gap-2 text-slate-400">
-                        <ImageOff className="w-10 h-10" />
-                        <span className="text-xs">صورة المنتج</span>
-                      </div>
-                    }
-                    className="w-full h-full object-cover"
-                  />
+                  <div
+                    className={`w-full h-full ${isGalleryDragging ? '' : 'transition-transform duration-200 ease-out'}`}
+                    style={{
+                      transform: galleryDragX !== 0 ? `translate3d(${galleryDragX}px, 0, 0)` : undefined
+                    }}
+                  >
+                    <SmartImage
+                      src={activeImage}
+                      alt={page.title}
+                      eager
+                      priority="high"
+                      sizes="(max-width: 1024px) 100vw, 50vw"
+                      onFinalError={() => setImgError(true)}
+                      fallback={
+                        <div className="flex flex-col items-center gap-2 text-slate-400">
+                          <ImageOff className="w-10 h-10" />
+                          <span className="text-xs">صورة المنتج</span>
+                        </div>
+                      }
+                      className="w-full h-full object-cover pointer-events-none"
+                    />
+                  </div>
                 ) : (
                   <div className="flex flex-col items-center gap-2 text-slate-400">
                     <ImageOff className="w-10 h-10" />
@@ -1754,20 +1949,72 @@ export const LandingPageView: React.FC<Props> = ({
                     )}
                   </div>
                 )}
+
+                {/* Prev / Next Gallery Arrows */}
+                {allGallery.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => selectGalleryIndex(activeGalleryIndex - 1)}
+                      aria-label="الصورة السابقة"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => selectGalleryIndex(activeGalleryIndex + 1)}
+                      aria-label="الصورة التالية"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+
+                {/* Bottom Overlay: Slide Counter + Lightbox Zoom Button */}
+                {activeImage && !imgError && (
+                  <div className="absolute bottom-3 inset-x-3 z-10 flex items-center justify-between pointer-events-none">
+                    {allGallery.length > 1 ? (
+                      <span
+                        className="px-2.5 py-1 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums backdrop-blur-sm"
+                        dir="ltr"
+                      >
+                        {activeGalleryIndex + 1} / {allGallery.length}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLightboxZoom(1);
+                        setLightboxPan({ x: 0, y: 0 });
+                        setLightboxOpen(true);
+                      }}
+                      aria-label="تكبير وتحريك الصورة"
+                      className="pointer-events-auto px-2.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">تكبير</span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {allGallery.length > 1 && (
-                <div className="grid grid-cols-4 gap-2">
+                <div
+                  className={`grid gap-2 ${
+                    allGallery.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'
+                  }`}
+                >
                   {allGallery.map((imgUrl, idx) => {
                     const isSelected = activeImage === imgUrl;
                     return (
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => {
-                          setActiveImage(imgUrl);
-                          setImgError(false);
-                        }}
+                        onClick={() => selectGalleryIndex(idx)}
                         className="relative rounded-xl overflow-hidden shadow-sm focus:outline-none cursor-pointer"
                         style={{
                           backgroundColor: theme.surfaceColor
@@ -3548,6 +3795,250 @@ export const LandingPageView: React.FC<Props> = ({
                 تتبع طلبه (البقاء على صفحة التتبع)
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Interactive Zoom & Pan Lightbox */}
+      {lightboxOpen && activeImage && !imgError && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="معاينة الصورة بملء الشاشة"
+          onClick={e => {
+            if (e.target === e.currentTarget) setLightboxOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-sm flex flex-col justify-between p-3 sm:p-5 sf-fade-in"
+        >
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-3 text-white z-20">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {allGallery.length > 1 && (
+                <span
+                  className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-bold tabular-nums shrink-0"
+                  dir="ltr"
+                >
+                  {activeGalleryIndex + 1} / {allGallery.length}
+                </span>
+              )}
+              <span className="text-xs sm:text-sm font-bold truncate opacity-90">
+                {page.title}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              aria-label="إغلاق المعاينة"
+              className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Center Interactive Viewport */}
+          <div
+            onWheel={e => {
+              e.preventDefault();
+              updateLightboxZoom(lightboxZoom + (e.deltaY < 0 ? 0.2 : -0.2));
+            }}
+            onDoubleClick={() => {
+              if (lightboxZoom > 1) {
+                setLightboxZoom(1);
+                setLightboxPan({ x: 0, y: 0 });
+              } else {
+                updateLightboxZoom(2);
+              }
+            }}
+            onPointerDown={e => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              lightboxDragRef.current = {
+                pointerId: e.pointerId,
+                startX: e.clientX,
+                startY: e.clientY,
+                panStartX: lightboxPan.x,
+                panStartY: lightboxPan.y
+              };
+              lightboxSwipeDeltaRef.current = 0;
+              setIsLightboxDragging(true);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+            }}
+            onPointerMove={e => {
+              const drag = lightboxDragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              const dx = e.clientX - drag.startX;
+              const dy = e.clientY - drag.startY;
+              if (lightboxZoom > 1) {
+                setLightboxPan(clampLightboxPan(drag.panStartX + dx, drag.panStartY + dy, lightboxZoom));
+              } else {
+                lightboxSwipeDeltaRef.current = dx;
+              }
+            }}
+            onPointerUp={e => {
+              const drag = lightboxDragRef.current;
+              if (!drag || drag.pointerId !== e.pointerId) return;
+              const swipeDx = lightboxSwipeDeltaRef.current;
+              lightboxDragRef.current = null;
+              lightboxSwipeDeltaRef.current = 0;
+              setIsLightboxDragging(false);
+              if (lightboxZoom === 1 && allGallery.length > 1 && Math.abs(swipeDx) >= 50) {
+                if (swipeDx > 0) {
+                  selectGalleryIndex(activeGalleryIndex + 1);
+                } else {
+                  selectGalleryIndex(activeGalleryIndex - 1);
+                }
+              }
+            }}
+            onPointerCancel={() => {
+              lightboxDragRef.current = null;
+              lightboxSwipeDeltaRef.current = 0;
+              setIsLightboxDragging(false);
+            }}
+            className={`relative flex-1 min-h-0 flex items-center justify-center overflow-hidden select-none my-2 ${
+              lightboxZoom > 1
+                ? isLightboxDragging
+                  ? 'cursor-grabbing'
+                  : 'cursor-grab'
+                : 'cursor-zoom-in'
+            }`}
+            style={{ touchAction: 'none' }}
+          >
+            <img
+              src={activeImage}
+              alt={page.title}
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className={`max-h-[72vh] max-w-[92vw] object-contain rounded-xl shadow-2xl pointer-events-none ${
+                isLightboxDragging ? '' : 'transition-transform duration-150 ease-out'
+              }`}
+              style={{
+                transform: `translate3d(${lightboxPan.x}px, ${lightboxPan.y}px, 0) scale(${lightboxZoom})`
+              }}
+            />
+
+            {allGallery.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => selectGalleryIndex(activeGalleryIndex - 1)}
+                  aria-label="الصورة السابقة"
+                  className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-6 h-6" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectGalleryIndex(activeGalleryIndex + 1)}
+                  aria-label="الصورة التالية"
+                  className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/15 hover:bg-white/30 text-white backdrop-blur-sm flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Bottom Controls: Zoom, Directional Nudge (when zoomed), and Thumbnails */}
+          <div className="flex flex-col items-center gap-3 z-20">
+            <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-2 rounded-2xl bg-white/10 backdrop-blur-md text-white">
+              <button
+                type="button"
+                onClick={() => updateLightboxZoom(lightboxZoom - 0.25)}
+                disabled={lightboxZoom <= 1}
+                aria-label="تصغير"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-bold tabular-nums min-w-[44px] text-center" dir="ltr">
+                {Math.round(lightboxZoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => updateLightboxZoom(lightboxZoom + 0.25)}
+                disabled={lightboxZoom >= 3}
+                aria-label="تكبير"
+                className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center cursor-pointer"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+
+              {lightboxZoom > 1 && (
+                <>
+                  <span className="w-px h-5 bg-white/20 mx-0.5" />
+                  <button
+                    type="button"
+                    onClick={() => nudgeLightboxPan(0, 40)}
+                    aria-label="تحريك للأعلى"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => nudgeLightboxPan(0, -40)}
+                    aria-label="تحريك للأسفل"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => nudgeLightboxPan(-40, 0)}
+                    aria-label="تحريك لليمين"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => nudgeLightboxPan(40, 0)}
+                    aria-label="تحريك لليسار"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLightboxZoom(1);
+                      setLightboxPan({ x: 0, y: 0 });
+                    }}
+                    aria-label="إعادة الضبط"
+                    className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {allGallery.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
+                {allGallery.map((imgUrl, idx) => (
+                  <button
+                    key={`lb-thumb-${idx}`}
+                    type="button"
+                    onClick={() => selectGalleryIndex(idx)}
+                    className={`w-12 h-12 rounded-lg overflow-hidden border-2 transition-all shrink-0 cursor-pointer ${
+                      activeGalleryIndex === idx
+                        ? 'border-white scale-105 opacity-100'
+                        : 'border-transparent opacity-55 hover:opacity-90'
+                    }`}
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`${page.title} ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

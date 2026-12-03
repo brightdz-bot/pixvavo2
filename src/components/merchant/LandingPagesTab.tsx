@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import {
   LandingPage,
   LandingPageOffer,
@@ -18,6 +18,7 @@ import {
   loadFonts
 } from '../../data/fonts';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import type { ImageAspectPresetId } from '../common/ImageRepositionModal';
 import { buildLandingPageUrl } from '../../utils/urlRouting';
 import { resizeImageToDataUrl, resizeDetailImageToDataUrl } from '../../services/branding';
 import {
@@ -33,6 +34,7 @@ import {
   CheckCircle2,
   Copy,
   ArrowRight,
+  ArrowLeft,
   ArrowUp,
   ArrowDown,
   Eye,
@@ -46,8 +48,14 @@ import {
   Sparkles,
   Gift,
   HelpCircle,
-  X
+  X,
+  Move,
+  GripVertical
 } from 'lucide-react';
+
+const ImageRepositionModal = React.lazy(() =>
+  import('../common/ImageRepositionModal').then(m => ({ default: m.ImageRepositionModal }))
+);
 
 const STARTER_DZ_FAQS: Array<{ question: string; answer: string }> = [
   {
@@ -164,6 +172,19 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isSavingQuickPrice, setIsSavingQuickPrice] = useState(false);
   const [detailImageUrlDraft, setDetailImageUrlDraft] = useState('');
   const [isUploadingDetailImages, setIsUploadingDetailImages] = useState(false);
+  const [imageCropState, setImageCropState] = useState<{
+    source: File | string;
+    title: string;
+    subtitle: string;
+    defaultAspect: ImageAspectPresetId;
+    maxOutputSize: number;
+    onApply: (dataUrl: string) => void;
+    onUseOriginal?: () => Promise<void> | void;
+  } | null>(null);
+  const [draggedGallerySlot, setDraggedGallerySlot] = useState<number | null>(null);
+  const [dragOverGallerySlot, setDragOverGallerySlot] = useState<number | null>(null);
+  const [draggedDetailIdx, setDraggedDetailIdx] = useState<number | null>(null);
+  const [dragOverDetailIdx, setDragOverDetailIdx] = useState<number | null>(null);
 
   const isEditorOpen = Boolean(editingPage);
   useEffect(() => {
@@ -263,19 +284,15 @@ export const LandingPagesTab: React.FC<Props> = ({
     }
   };
 
-  const handleImageFileUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    onResult: (dataUrl: string) => void
+  const processRawFileFallback = async (
+    file: File,
+    onResult: (dataUrl: string) => void,
+    isDetailImage = false
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    if (file.size > 6 * 1024 * 1024) {
-      setEditorError('حجم الصورة كبير جداً. يرجى اختيار صورة أقل من 6 ميغابايت.');
-      return;
-    }
     try {
-      const optimized = await resizeImageToDataUrl(file, 1200, false);
+      const optimized = isDetailImage
+        ? await resizeDetailImageToDataUrl(file, 1440, 3600)
+        : await resizeImageToDataUrl(file, 1200, false);
       onResult(optimized);
     } catch {
       const reader = new FileReader();
@@ -286,6 +303,91 @@ export const LandingPagesTab: React.FC<Props> = ({
       };
       reader.readAsDataURL(file);
     }
+  };
+
+  const handleImageFileUpload = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    onResult: (dataUrl: string) => void,
+    options?: {
+      title?: string;
+      subtitle?: string;
+      defaultAspect?: ImageAspectPresetId;
+      maxOutputSize?: number;
+    }
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setEditorError('حجم الصورة كبير جداً. يرجى اختيار صورة أقل من 8 ميغابايت.');
+      return;
+    }
+    setEditorError(null);
+    setImageCropState({
+      source: file,
+      title: options?.title || 'تحريك وضبط الصورة',
+      subtitle: options?.subtitle || 'اسحب الصورة وحرّكها أو استخدم أزرار التقريب والتوجيه لضبط الإطار',
+      defaultAspect: options?.defaultAspect || '4:5',
+      maxOutputSize: options?.maxOutputSize || 1080,
+      onApply: dataUrl => {
+        onResult(dataUrl);
+        setImageCropState(null);
+      },
+      onUseOriginal: async () => {
+        await processRawFileFallback(file, onResult, false);
+        setImageCropState(null);
+      }
+    });
+  };
+
+  const openImageEditorForUrl = (
+    url: string,
+    onResult: (dataUrl: string) => void,
+    options: {
+      title: string;
+      subtitle?: string;
+      defaultAspect: ImageAspectPresetId;
+      maxOutputSize: number;
+    }
+  ) => {
+    const clean = url.trim();
+    if (!clean) return;
+    setEditorError(null);
+    setImageCropState({
+      source: clean,
+      title: options.title,
+      subtitle: options.subtitle || 'اسحب الصورة وحرّكها أو استخدم أزرار التقريب والتوجيه لضبط الإطار',
+      defaultAspect: options.defaultAspect,
+      maxOutputSize: options.maxOutputSize,
+      onApply: dataUrl => {
+        onResult(dataUrl);
+        setImageCropState(null);
+      }
+    });
+  };
+
+  // Slot -1 = mainImage, slots 0..3 = galleryImages[0..3]
+  const handleSwapProductImageSlots = (fromSlot: number, toSlot: number) => {
+    if (!editingPage || fromSlot === toSlot) return;
+    setEditingPage(prev => {
+      if (!prev) return prev;
+      const gallery = [0, 1, 2, 3].map(i => prev.galleryImages[i] || '');
+      const getVal = (slot: number) => (slot === -1 ? prev.mainImage || '' : gallery[slot] || '');
+      const fromVal = getVal(fromSlot);
+      const toVal = getVal(toSlot);
+      let nextMain = prev.mainImage;
+      if (fromSlot === -1) {
+        nextMain = toVal;
+      } else {
+        gallery[fromSlot] = toVal;
+      }
+      if (toSlot === -1) {
+        nextMain = fromVal;
+      } else {
+        gallery[toSlot] = fromVal;
+      }
+      return { ...prev, mainImage: nextMain, galleryImages: gallery };
+    });
   };
 
   const getEditingDetailImages = (page: LandingPage): string[] =>
@@ -301,6 +403,51 @@ export const LandingPagesTab: React.FC<Props> = ({
     if (!editingPage || files.length === 0) return;
 
     setEditorError(null);
+
+    // Single detail image upload opens interactive reposition/crop modal directly
+    if (files.length === 1) {
+      const file = files[0];
+      if (file.size > 10 * 1024 * 1024) {
+        setEditorError(`حجم الصورة "${file.name}" كبير جداً (الحد الأقصى 10 ميغابايت).`);
+        return;
+      }
+      setImageCropState({
+        source: file,
+        title: 'تحريك وضبط الصورة التعريفية',
+        subtitle: 'اضبط موضع الصورة أو اختر "استخدام كما هي" لعرضها بالكامل أسفل الاستمارة',
+        defaultAspect: 'original',
+        maxOutputSize: 1200,
+        onApply: dataUrl => {
+          setEditingPage(prev =>
+            prev
+              ? { ...prev, detailImages: [...getEditingDetailImages(prev), dataUrl] }
+              : prev
+          );
+          setImageCropState(null);
+        },
+        onUseOriginal: async () => {
+          setIsUploadingDetailImages(true);
+          try {
+            await processRawFileFallback(
+              file,
+              dataUrl => {
+                setEditingPage(prev =>
+                  prev
+                    ? { ...prev, detailImages: [...getEditingDetailImages(prev), dataUrl] }
+                    : prev
+                );
+              },
+              true
+            );
+          } finally {
+            setIsUploadingDetailImages(false);
+            setImageCropState(null);
+          }
+        }
+      });
+      return;
+    }
+
     setIsUploadingDetailImages(true);
     try {
       const added: string[] = [];
@@ -351,6 +498,18 @@ export const LandingPagesTab: React.FC<Props> = ({
     if (target < 0 || target >= list.length) return;
     [list[idx], list[target]] = [list[target], list[idx]];
     setEditingPage({ ...editingPage, detailImages: list });
+  };
+
+  const handleReorderDetailImages = (fromIdx: number, toIdx: number) => {
+    if (!editingPage || fromIdx === toIdx) return;
+    setEditingPage(prev => {
+      if (!prev) return prev;
+      const list = [...getEditingDetailImages(prev)];
+      if (fromIdx < 0 || fromIdx >= list.length || toIdx < 0 || toIdx >= list.length) return prev;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return { ...prev, detailImages: list };
+    });
   };
 
   const handleRemoveDetailImage = (idx: number) => {
@@ -740,76 +899,321 @@ export const LandingPagesTab: React.FC<Props> = ({
 
             {/* 2. Images */}
             <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-              <h3 className="text-sm font-bold flex items-center gap-2">
-                <ImageIcon className="w-4 h-4 text-emerald-600" />
-                <span>الصورة الرئيسية ومعرض الصور (4 مصغرات)</span>
-              </h3>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-bold">رابط الصورة الرئيسية أو رفع صورة:</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={editingPage.mainImage}
-                    onChange={e => setEditingPage({ ...editingPage, mainImage: e.target.value })}
-                    placeholder="https://..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
-                  />
-                  <label className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>رفع</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={e =>
-                        handleImageFileUpload(e, url =>
-                          setEditingPage({ ...editingPage, mainImage: url })
-                        )
-                      }
-                    />
-                  </label>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-emerald-600" />
+                  <span>الصورة الرئيسية ومعرض الصور (4 مصغرات)</span>
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  يمكنك سحب الصور لتبديل ترتيبها أو النقر على «تحريك» لضبط الكادر
+                </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[0, 1, 2, 3].map(idx => (
-                  <div key={idx} className="space-y-1">
-                    <label className="block text-[11px] font-semibold text-slate-500">
-                      صورة مصغرة {idx + 1}
-                    </label>
-                    <div className="flex gap-1.5">
+              {/* Main Image Slot (slot = -1) */}
+              <div
+                draggable={Boolean(editingPage.mainImage)}
+                onDragStart={e => {
+                  setDraggedGallerySlot(-1);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={e => {
+                  if (draggedGallerySlot !== null) {
+                    e.preventDefault();
+                    setDragOverGallerySlot(-1);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverGallerySlot === -1) setDragOverGallerySlot(null);
+                }}
+                onDrop={e => {
+                  e.preventDefault();
+                  if (draggedGallerySlot !== null && draggedGallerySlot !== -1) {
+                    handleSwapProductImageSlots(draggedGallerySlot, -1);
+                  }
+                  setDraggedGallerySlot(null);
+                  setDragOverGallerySlot(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedGallerySlot(null);
+                  setDragOverGallerySlot(null);
+                }}
+                className={`p-3 rounded-xl border transition-all space-y-2.5 ${
+                  dragOverGallerySlot === -1
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/20'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="relative w-20 h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center">
+                    {editingPage.mainImage ? (
+                      <img
+                        src={editingPage.mainImage}
+                        alt="الصورة الرئيسية"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon className="w-6 h-6 text-slate-300" />
+                    )}
+                    <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9px] font-bold">
+                      رئيسية
+                    </span>
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold flex items-center gap-1.5">
+                        {editingPage.mainImage && (
+                          <GripVertical className="w-3.5 h-3.5 text-slate-400 cursor-grab" />
+                        )}
+                        <span>الصورة الرئيسية للمنتج</span>
+                      </label>
+                      {editingPage.mainImage && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openImageEditorForUrl(
+                                editingPage.mainImage,
+                                url => setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev)),
+                                {
+                                  title: 'تحريك وضبط الصورة الرئيسية',
+                                  defaultAspect: '4:5',
+                                  maxOutputSize: 1080
+                                }
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Move className="w-3.5 h-3.5" />
+                            <span>تحريك وضبط</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPage({ ...editingPage, mainImage: '' })}
+                            title="مسح الصورة الرئيسية"
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2">
                       <input
                         type="text"
                         dir="ltr"
-                        value={editingPage.galleryImages[idx] || ''}
-                        onChange={e => {
-                          const next = [...editingPage.galleryImages];
-                          next[idx] = e.target.value;
-                          setEditingPage({ ...editingPage, galleryImages: next });
-                        }}
-                        placeholder="رابط الصورة..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
+                        value={editingPage.mainImage}
+                        onChange={e => setEditingPage({ ...editingPage, mainImage: e.target.value })}
+                        placeholder="https://..."
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
                       />
-                      <label className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-bold cursor-pointer shrink-0">
-                        رفع
+                      <label className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold cursor-pointer flex items-center gap-1.5 shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>رفع</span>
                         <input
                           type="file"
                           accept="image/*"
                           className="hidden"
                           onChange={e =>
-                            handleImageFileUpload(e, url => {
-                              const next = [...editingPage.galleryImages];
-                              next[idx] = url;
-                              setEditingPage({ ...editingPage, galleryImages: next });
-                            })
+                            handleImageFileUpload(
+                              e,
+                              url => setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev)),
+                              {
+                                title: 'تحريك وضبط الصورة الرئيسية',
+                                defaultAspect: '4:5',
+                                maxOutputSize: 1080
+                              }
+                            )
                           }
                         />
                       </label>
                     </div>
                   </div>
-                ))}
+                </div>
+              </div>
+
+              {/* 4 Gallery Thumbnail Slots (slots 0..3) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[0, 1, 2, 3].map(idx => {
+                  const slotUrl = editingPage.galleryImages[idx] || '';
+                  const isDropTarget = dragOverGallerySlot === idx;
+                  return (
+                    <div
+                      key={idx}
+                      draggable={Boolean(slotUrl)}
+                      onDragStart={e => {
+                        setDraggedGallerySlot(idx);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={e => {
+                        if (draggedGallerySlot !== null) {
+                          e.preventDefault();
+                          setDragOverGallerySlot(idx);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverGallerySlot === idx) setDragOverGallerySlot(null);
+                      }}
+                      onDrop={e => {
+                        e.preventDefault();
+                        if (draggedGallerySlot !== null && draggedGallerySlot !== idx) {
+                          handleSwapProductImageSlots(draggedGallerySlot, idx);
+                        }
+                        setDraggedGallerySlot(null);
+                        setDragOverGallerySlot(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedGallerySlot(null);
+                        setDragOverGallerySlot(null);
+                      }}
+                      className={`p-2.5 rounded-xl border transition-all space-y-2 ${
+                        isDropTarget
+                          ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/20'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/25'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-12 h-14 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center">
+                          {slotUrl ? (
+                            <img
+                              src={slotUrl}
+                              alt={`صورة مصغرة ${idx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon className="w-4 h-4 text-slate-300" />
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                              {slotUrl && (
+                                <GripVertical className="w-3.5 h-3.5 text-slate-400 cursor-grab shrink-0" />
+                              )}
+                              <span>مصغرة #{idx + 1}</span>
+                            </span>
+                            {slotUrl && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSwapProductImageSlots(idx, -1)}
+                                  title="تعيين كصورة رئيسية"
+                                  className="px-1.5 py-1 rounded-md border border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                >
+                                  <Star className="w-3 h-3" />
+                                  <span>رئيسية</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openImageEditorForUrl(
+                                      slotUrl,
+                                      url => {
+                                        setEditingPage(prev => {
+                                          if (!prev) return prev;
+                                          const next = [...prev.galleryImages];
+                                          next[idx] = url;
+                                          return { ...prev, galleryImages: next };
+                                        });
+                                      },
+                                      {
+                                        title: `تحريك وضبط الصورة المصغرة #${idx + 1}`,
+                                        defaultAspect: '4:5',
+                                        maxOutputSize: 1080
+                                      }
+                                    )
+                                  }
+                                  title="تحريك وضبط الصورة"
+                                  className="p-1 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  <Move className="w-3 h-3" />
+                                </button>
+                                {idx > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSwapProductImageSlots(idx, idx - 1)}
+                                    title="تبديل مع السابقة"
+                                    className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {idx < 3 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSwapProductImageSlots(idx, idx + 1)}
+                                    title="تبديل مع التالية"
+                                    className="p-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
+                                  >
+                                    <ArrowLeft className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...editingPage.galleryImages];
+                                    next[idx] = '';
+                                    setEditingPage({ ...editingPage, galleryImages: next });
+                                  }}
+                                  title="مسح الصورة"
+                                  className="p-1 rounded-md border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={slotUrl}
+                              onChange={e => {
+                                const next = [...editingPage.galleryImages];
+                                next[idx] = e.target.value;
+                                setEditingPage({ ...editingPage, galleryImages: next });
+                              }}
+                              placeholder="رابط الصورة..."
+                              className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
+                            />
+                            <label className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-bold cursor-pointer shrink-0 flex items-center gap-1">
+                              <Upload className="w-3 h-3" />
+                              <span>رفع</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={e =>
+                                  handleImageFileUpload(
+                                    e,
+                                    url => {
+                                      setEditingPage(prev => {
+                                        if (!prev) return prev;
+                                        const next = [...prev.galleryImages];
+                                        next[idx] = url;
+                                        return { ...prev, galleryImages: next };
+                                      });
+                                    },
+                                    {
+                                      title: `تحريك وضبط الصورة المصغرة #${idx + 1}`,
+                                      defaultAspect: '4:5',
+                                      maxOutputSize: 1080
+                                    }
+                                  )
+                                }
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -825,7 +1229,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                         <span>صور تعريفية للمنتج أسفل استمارة الطلب (اختياري)</span>
                       </h3>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        أضف صورة واحدة أو عدة صور متتالية تملأ عرض الواجهة بالكامل بدون فراغات لشرح تفاصيل المنتج، أو اتركها فارغة إذا لم تحتجها.
+                        أضف صورة واحدة أو عدة صور متتالية تملأ عرض الواجهة بالكامل بدون فراغات، مع إمكانية سحبها لإعادة الترتيب أو تحريك كادر كل صورة.
                       </p>
                     </div>
                     {currentDetailImages.length > 0 && (
@@ -891,8 +1295,39 @@ export const LandingPagesTab: React.FC<Props> = ({
                       {currentDetailImages.map((imgUrl, idx) => (
                         <div
                           key={`${idx}-${imgUrl.slice(0, 32)}`}
-                          className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center gap-3"
+                          draggable
+                          onDragStart={e => {
+                            setDraggedDetailIdx(idx);
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOver={e => {
+                            if (draggedDetailIdx !== null) {
+                              e.preventDefault();
+                              setDragOverDetailIdx(idx);
+                            }
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverDetailIdx === idx) setDragOverDetailIdx(null);
+                          }}
+                          onDrop={e => {
+                            e.preventDefault();
+                            if (draggedDetailIdx !== null && draggedDetailIdx !== idx) {
+                              handleReorderDetailImages(draggedDetailIdx, idx);
+                            }
+                            setDraggedDetailIdx(null);
+                            setDragOverDetailIdx(null);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedDetailIdx(null);
+                            setDragOverDetailIdx(null);
+                          }}
+                          className={`p-2.5 rounded-xl border transition-all flex items-center gap-3 ${
+                            dragOverDetailIdx === idx
+                              ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/20'
+                              : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40'
+                          }`}
                         >
+                          <GripVertical className="w-4 h-4 text-slate-400 cursor-grab shrink-0" />
                           <img
                             src={imgUrl}
                             alt={`صورة تعريفية ${idx + 1}`}
@@ -910,6 +1345,32 @@ export const LandingPagesTab: React.FC<Props> = ({
                             </p>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openImageEditorForUrl(
+                                  imgUrl,
+                                  newUrl => {
+                                    setEditingPage(prev => {
+                                      if (!prev) return prev;
+                                      const list = [...getEditingDetailImages(prev)];
+                                      list[idx] = newUrl;
+                                      return { ...prev, detailImages: list };
+                                    });
+                                  },
+                                  {
+                                    title: `تحريك وضبط الصورة التعريفية #${idx + 1}`,
+                                    defaultAspect: 'original',
+                                    maxOutputSize: 1200
+                                  }
+                                )
+                              }
+                              title="تحريك وضبط الصورة"
+                              className="px-2 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Move className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">تحريك</span>
+                            </button>
                             <button
                               type="button"
                               disabled={idx === 0}
@@ -1422,7 +1883,15 @@ export const LandingPagesTab: React.FC<Props> = ({
                     </div>
                     <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[11px] font-bold mb-1">صورة مصغّرة (اختياري)</label>
-                      <div className="flex gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        {editingPage.orderBump.imageUrl && (
+                          <img
+                            src={editingPage.orderBump.imageUrl}
+                            alt="معاينة Order Bump"
+                            referrerPolicy="no-referrer"
+                            className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                        )}
                         <input
                           type="text"
                           dir="ltr"
@@ -1434,8 +1903,33 @@ export const LandingPagesTab: React.FC<Props> = ({
                             })
                           }
                           placeholder="https://..."
-                          className="flex-1 px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
+                          className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
                         />
+                        {editingPage.orderBump.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openImageEditorForUrl(
+                                editingPage.orderBump!.imageUrl || '',
+                                url =>
+                                  setEditingPage(prev =>
+                                    prev && prev.orderBump
+                                      ? { ...prev, orderBump: { ...prev.orderBump, imageUrl: url } }
+                                      : prev
+                                  ),
+                                {
+                                  title: 'تحريك وضبط صورة العرض الإضافي',
+                                  defaultAspect: '1:1',
+                                  maxOutputSize: 720
+                                }
+                              )
+                            }
+                            title="تحريك وضبط الصورة"
+                            className="p-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer shrink-0"
+                          >
+                            <Move className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <label className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-bold cursor-pointer shrink-0">
                           رفع
                           <input
@@ -1443,12 +1937,19 @@ export const LandingPagesTab: React.FC<Props> = ({
                             accept="image/*"
                             className="hidden"
                             onChange={e =>
-                              handleImageFileUpload(e, url =>
-                                setEditingPage(prev =>
-                                  prev && prev.orderBump
-                                    ? { ...prev, orderBump: { ...prev.orderBump, imageUrl: url } }
-                                    : prev
-                                )
+                              handleImageFileUpload(
+                                e,
+                                url =>
+                                  setEditingPage(prev =>
+                                    prev && prev.orderBump
+                                      ? { ...prev, orderBump: { ...prev.orderBump, imageUrl: url } }
+                                      : prev
+                                  ),
+                                {
+                                  title: 'تحريك وضبط صورة العرض الإضافي',
+                                  defaultAspect: '1:1',
+                                  maxOutputSize: 720
+                                }
                               )
                             }
                           />
@@ -1632,7 +2133,15 @@ export const LandingPagesTab: React.FC<Props> = ({
                     </div>
                     <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[11px] font-bold mb-1">صورة العرض</label>
-                      <div className="flex gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        {editingPage.postPurchaseUpsell.imageUrl && (
+                          <img
+                            src={editingPage.postPurchaseUpsell.imageUrl}
+                            alt="معاينة Upsell"
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                          />
+                        )}
                         <input
                           type="text"
                           dir="ltr"
@@ -1647,8 +2156,39 @@ export const LandingPagesTab: React.FC<Props> = ({
                             })
                           }
                           placeholder="https://..."
-                          className="flex-1 px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
+                          className="flex-1 min-w-0 px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-mono"
                         />
+                        {editingPage.postPurchaseUpsell.imageUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openImageEditorForUrl(
+                                editingPage.postPurchaseUpsell!.imageUrl || '',
+                                url =>
+                                  setEditingPage(prev =>
+                                    prev && prev.postPurchaseUpsell
+                                      ? {
+                                          ...prev,
+                                          postPurchaseUpsell: {
+                                            ...prev.postPurchaseUpsell,
+                                            imageUrl: url
+                                          }
+                                        }
+                                      : prev
+                                  ),
+                                {
+                                  title: 'تحريك وضبط صورة عرض ما بعد الطلب',
+                                  defaultAspect: '16:10',
+                                  maxOutputSize: 900
+                                }
+                              )
+                            }
+                            title="تحريك وضبط الصورة"
+                            className="p-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 cursor-pointer shrink-0"
+                          >
+                            <Move className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <label className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-bold cursor-pointer shrink-0">
                           رفع
                           <input
@@ -1656,18 +2196,25 @@ export const LandingPagesTab: React.FC<Props> = ({
                             accept="image/*"
                             className="hidden"
                             onChange={e =>
-                              handleImageFileUpload(e, url =>
-                                setEditingPage(prev =>
-                                  prev && prev.postPurchaseUpsell
-                                    ? {
-                                        ...prev,
-                                        postPurchaseUpsell: {
-                                          ...prev.postPurchaseUpsell,
-                                          imageUrl: url
+                              handleImageFileUpload(
+                                e,
+                                url =>
+                                  setEditingPage(prev =>
+                                    prev && prev.postPurchaseUpsell
+                                      ? {
+                                          ...prev,
+                                          postPurchaseUpsell: {
+                                            ...prev.postPurchaseUpsell,
+                                            imageUrl: url
+                                          }
                                         }
-                                      }
-                                    : prev
-                                )
+                                      : prev
+                                  ),
+                                {
+                                  title: 'تحريك وضبط صورة عرض ما بعد الطلب',
+                                  defaultAspect: '16:10',
+                                  maxOutputSize: 900
+                                }
                               )
                             }
                           />
@@ -2183,6 +2730,23 @@ export const LandingPagesTab: React.FC<Props> = ({
             </div>
           </div>
         </div>
+
+        <Suspense fallback={null}>
+          {imageCropState && (
+            <ImageRepositionModal
+              isOpen={true}
+              source={imageCropState.source}
+              title={imageCropState.title}
+              subtitle={imageCropState.subtitle}
+              defaultAspect={imageCropState.defaultAspect}
+              allowAspectSwitch={true}
+              maxOutputSize={imageCropState.maxOutputSize}
+              onUseOriginal={imageCropState.onUseOriginal}
+              onCancel={() => setImageCropState(null)}
+              onApply={imageCropState.onApply}
+            />
+          )}
+        </Suspense>
       </div>
     );
   }
