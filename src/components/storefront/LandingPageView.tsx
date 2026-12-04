@@ -2003,11 +2003,7 @@ export const LandingPageView: React.FC<Props> = ({
               </div>
 
               {allGallery.length > 1 && (
-                <div
-                  className={`grid gap-2 ${
-                    allGallery.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'
-                  }`}
-                >
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   {allGallery.map((imgUrl, idx) => {
                     const isSelected = activeImage === imgUrl;
                     return (
@@ -2015,7 +2011,11 @@ export const LandingPageView: React.FC<Props> = ({
                         key={idx}
                         type="button"
                         onClick={() => selectGalleryIndex(idx)}
-                        className="relative rounded-xl overflow-hidden shadow-sm focus:outline-none cursor-pointer"
+                        className={`relative rounded-xl overflow-hidden shadow-sm focus:outline-none cursor-pointer shrink-0 ${
+                          allGallery.length >= 5
+                            ? 'w-[calc(20%-6.4px)]'
+                            : 'w-[calc(25%-6px)] sm:w-[22%] max-w-[120px]'
+                        }`}
                         style={{
                           backgroundColor: theme.surfaceColor
                         }}
@@ -4017,7 +4017,7 @@ export const LandingPageView: React.FC<Props> = ({
             </div>
 
             {allGallery.length > 1 && (
-              <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1">
+              <div className="flex items-center justify-center gap-2 overflow-x-auto max-w-full pb-1">
                 {allGallery.map((imgUrl, idx) => (
                   <button
                     key={`lb-thumb-${idx}`}

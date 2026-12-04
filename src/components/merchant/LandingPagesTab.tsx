@@ -185,13 +185,19 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [dragOverGallerySlot, setDragOverGallerySlot] = useState<number | null>(null);
   const [draggedDetailIdx, setDraggedDetailIdx] = useState<number | null>(null);
   const [dragOverDetailIdx, setDragOverDetailIdx] = useState<number | null>(null);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   const isEditorOpen = Boolean(editingPage);
+  const editingPageId = editingPage?.id || null;
   useEffect(() => {
     if (isEditorOpen) {
       loadFonts([...HEADING_FONTS, ...BODY_FONTS]);
     }
   }, [isEditorOpen]);
+
+  useEffect(() => {
+    setPreviewImageUrl(null);
+  }, [editingPageId]);
 
   const openQuickPriceEditor = (lp: LandingPage) => {
     if (quickPricePageId === lp.id) {
@@ -944,7 +950,21 @@ export const LandingPagesTab: React.FC<Props> = ({
                 }`}
               >
                 <div className="flex items-start gap-3">
-                  <div className="relative w-20 h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center">
+                  <button
+                    type="button"
+                    disabled={!editingPage.mainImage}
+                    onClick={() => {
+                      if (editingPage.mainImage) setPreviewImageUrl(editingPage.mainImage);
+                    }}
+                    title={editingPage.mainImage ? 'اضغط لمعاينة الصورة الرئيسية' : undefined}
+                    className={`relative w-20 h-24 rounded-xl overflow-hidden border bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center transition-all ${
+                      editingPage.mainImage
+                        ? (previewImageUrl || editingPage.mainImage) === editingPage.mainImage
+                          ? 'border-emerald-500 ring-2 ring-emerald-500/40 cursor-pointer'
+                          : 'border-slate-200 dark:border-slate-700 hover:border-emerald-400 cursor-pointer'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
                     {editingPage.mainImage ? (
                       <img
                         src={editingPage.mainImage}
@@ -958,7 +978,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                     <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-emerald-600/90 text-white text-[9px] font-bold">
                       رئيسية
                     </span>
-                  </div>
+                  </button>
 
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -975,7 +995,10 @@ export const LandingPagesTab: React.FC<Props> = ({
                             onClick={() =>
                               openImageEditorForUrl(
                                 editingPage.mainImage,
-                                url => setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev)),
+                                url => {
+                                  setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev));
+                                  setPreviewImageUrl(url);
+                                },
                                 {
                                   title: 'تحريك وضبط الصورة الرئيسية',
                                   defaultAspect: '4:5',
@@ -1019,7 +1042,10 @@ export const LandingPagesTab: React.FC<Props> = ({
                           onChange={e =>
                             handleImageFileUpload(
                               e,
-                              url => setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev)),
+                              url => {
+                                setEditingPage(prev => (prev ? { ...prev, mainImage: url } : prev));
+                                setPreviewImageUrl(url);
+                              },
                               {
                                 title: 'تحريك وضبط الصورة الرئيسية',
                                 defaultAspect: '4:5',
@@ -1075,7 +1101,21 @@ export const LandingPagesTab: React.FC<Props> = ({
                       }`}
                     >
                       <div className="flex items-center gap-2.5">
-                        <div className="w-12 h-14 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center">
+                        <button
+                          type="button"
+                          disabled={!slotUrl}
+                          onClick={() => {
+                            if (slotUrl) setPreviewImageUrl(slotUrl);
+                          }}
+                          title={slotUrl ? `اضغط لمعاينة الصورة المصغرة #${idx + 1}` : undefined}
+                          className={`w-12 h-14 rounded-lg overflow-hidden border bg-white dark:bg-slate-900 shrink-0 flex items-center justify-center transition-all ${
+                            slotUrl
+                              ? previewImageUrl === slotUrl
+                                ? 'border-emerald-500 ring-2 ring-emerald-500/40 cursor-pointer'
+                                : 'border-slate-200 dark:border-slate-700 hover:border-emerald-400 cursor-pointer'
+                              : 'border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
                           {slotUrl ? (
                             <img
                               src={slotUrl}
@@ -1086,7 +1126,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                           ) : (
                             <ImageIcon className="w-4 h-4 text-slate-300" />
                           )}
-                        </div>
+                        </button>
 
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <div className="flex items-center justify-between gap-1">
@@ -1119,6 +1159,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                                           next[idx] = url;
                                           return { ...prev, galleryImages: next };
                                         });
+                                        setPreviewImageUrl(url);
                                       },
                                       {
                                         title: `تحريك وضبط الصورة المصغرة #${idx + 1}`,
@@ -1198,6 +1239,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                                         next[idx] = url;
                                         return { ...prev, galleryImages: next };
                                       });
+                                      setPreviewImageUrl(url);
                                     },
                                     {
                                       title: `تحريك وضبط الصورة المصغرة #${idx + 1}`,
@@ -2630,22 +2672,79 @@ export const LandingPagesTab: React.FC<Props> = ({
               </div>
 
               <div className="p-5 space-y-4">
-                <div className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-white border" style={{ borderColor: t.borderColor }}>
-                  {editingPage.badgeText && (
-                    <span
-                      className="absolute top-3 right-3 text-white text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1"
-                      style={{ backgroundColor: t.accentColor }}
-                    >
-                      <Flame className="w-3 h-3" />
-                      <span>{editingPage.badgeText}</span>
-                    </span>
-                  )}
-                  <img
-                    src={editingPage.mainImage || DEFAULT_ASSETS.towelHolderMain}
-                    alt="Preview"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                {(() => {
+                  const previewGallery = Array.from(
+                    new Set([editingPage.mainImage, ...(editingPage.galleryImages || [])].filter(Boolean))
+                  ).slice(0, 5);
+                  const activePreviewImage =
+                    previewImageUrl && previewGallery.includes(previewImageUrl)
+                      ? previewImageUrl
+                      : editingPage.mainImage || previewGallery[0] || DEFAULT_ASSETS.towelHolderMain;
+                  const activeIdx = Math.max(0, previewGallery.indexOf(activePreviewImage));
+
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-white border" style={{ borderColor: t.borderColor }}>
+                        {editingPage.badgeText && (
+                          <span
+                            className="absolute top-3 right-3 z-10 text-white text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1"
+                            style={{ backgroundColor: t.accentColor }}
+                          >
+                            <Flame className="w-3 h-3" />
+                            <span>{editingPage.badgeText}</span>
+                          </span>
+                        )}
+                        <img
+                          src={activePreviewImage}
+                          alt="Preview"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        {previewGallery.length > 1 && (
+                          <span
+                            className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-bold tabular-nums backdrop-blur-sm"
+                            dir="ltr"
+                          >
+                            {activeIdx + 1} / {previewGallery.length}
+                          </span>
+                        )}
+                      </div>
+
+                      {previewGallery.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                          {previewGallery.map((imgUrl, idx) => {
+                            const isSelected = activePreviewImage === imgUrl;
+                            return (
+                              <button
+                                key={`live-prev-thumb-${idx}`}
+                                type="button"
+                                onClick={() => setPreviewImageUrl(imgUrl)}
+                                className={`relative rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
+                                  previewGallery.length >= 5
+                                    ? 'w-[calc(20%-5px)] h-11'
+                                    : 'w-[calc(25%-5px)] max-w-[72px] h-11'
+                                }`}
+                                style={{
+                                  borderColor: isSelected ? t.primaryColor : 'transparent',
+                                  backgroundColor: t.surfaceColor
+                                }}
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={`معاينة ${idx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className={`w-full h-full object-cover transition-opacity ${
+                                    isSelected ? 'opacity-100' : 'opacity-70 hover:opacity-100'
+                                  }`}
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-2">
                   <div className="flex items-center gap-0.5 text-amber-400">
