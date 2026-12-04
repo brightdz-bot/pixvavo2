@@ -29,6 +29,10 @@ import {
   mountWhatsAppRawWebhookRoute,
   sendCustomerConfirmationSms
 } from './orderConfirmation.ts';
+import {
+  createSecurityHeadersMiddleware,
+  createStrictCorsMiddleware
+} from './securityHeaders.ts';
 
 export type CourierProvider =
   | 'none'
@@ -1006,6 +1010,9 @@ async function dispatchWhatsAppMessage(
 
 export function createApiApp(): Express {
   const app = express();
+  app.disable('x-powered-by');
+  app.use(createSecurityHeadersMiddleware());
+  app.use(createStrictCorsMiddleware());
   app.use(createGlobalApiRateLimiter());
   const onPaymentAlert = (alertData: {
     storeId: string;

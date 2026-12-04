@@ -5,6 +5,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createApiApp } from './server/apiApp.ts';
+import { createSecurityHeadersMiddleware } from './server/securityHeaders.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -155,6 +156,7 @@ async function startServer() {
 
   const app = express();
   app.disable('x-powered-by');
+  app.use(createSecurityHeadersMiddleware({ isProd }));
   if (isProd) {
     app.use(createCompressionMiddleware());
   }

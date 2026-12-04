@@ -20,10 +20,10 @@
       href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Cairo:wght@600;700;900&display=swap"
     />
     <link
+      id="brightdz-google-fonts"
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Cairo:wght@600;700;900&display=swap"
       media="print"
-      onload="this.media='all'"
     />
     <noscript>
       <link
@@ -31,13 +31,7 @@
         href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Cairo:wght@600;700;900&display=swap"
       />
     </noscript>
-    <script>
-      try {
-        var saved = localStorage.getItem('dokani_theme');
-        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (dark) document.documentElement.classList.add('dark');
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-emerald-500 selection:text-white">
     <div id="root"></div>
