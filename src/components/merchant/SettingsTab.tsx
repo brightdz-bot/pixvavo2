@@ -56,14 +56,30 @@ interface Props {
     updatedStore: Store,
     apiExtras?: Pick<
       StoreApiConfig,
-      'promoCodesEnabled' | 'promoCoupons' | 'whatsappConfirmTemplate' | 'whatsappShippingTemplate' | 'faviconUrl'
+      | 'promoCodesEnabled'
+      | 'promoCoupons'
+      | 'whatsappConfirmTemplate'
+      | 'whatsappShippingTemplate'
+      | 'faviconUrl'
+      | 'storefrontStyle'
+      | 'instagramUrl'
+      | 'tiktokUrl'
+      | 'facebookUrl'
     >
   ) => void;
   onSaveStoreExtras?: (
     patch: Partial<
       Pick<
         StoreApiConfig,
-        'promoCodesEnabled' | 'promoCoupons' | 'whatsappConfirmTemplate' | 'whatsappShippingTemplate' | 'faviconUrl'
+        | 'promoCodesEnabled'
+        | 'promoCoupons'
+        | 'whatsappConfirmTemplate'
+        | 'whatsappShippingTemplate'
+        | 'faviconUrl'
+        | 'storefrontStyle'
+        | 'instagramUrl'
+        | 'tiktokUrl'
+        | 'facebookUrl'
       >
     >,
     successMsg?: string
@@ -127,6 +143,12 @@ export const SettingsTab: React.FC<Props> = ({
   const [storefrontTheme, setStorefrontTheme] = useState<'dark' | 'light'>(
     store.storefrontTheme === 'light' ? 'light' : 'dark'
   );
+  const [storefrontStyle, setStorefrontStyle] = useState<
+    'editorial' | 'minimal' | 'bold' | 'noir'
+  >(apiConfig?.storefrontStyle || 'editorial');
+  const [instagramUrl, setInstagramUrl] = useState(apiConfig?.instagramUrl || '');
+  const [tiktokUrl, setTiktokUrl] = useState(apiConfig?.tiktokUrl || '');
+  const [facebookUrl, setFacebookUrl] = useState(apiConfig?.facebookUrl || '');
   const [freeShippingThreshold, setFreeShippingThreshold] = useState<number>(
     store.freeShippingThreshold || 0
   );
@@ -174,6 +196,10 @@ export const SettingsTab: React.FC<Props> = ({
       setWhatsappConfirmTemplate(apiConfig.whatsappConfirmTemplate || '');
       setWhatsappShippingTemplate(apiConfig.whatsappShippingTemplate || '');
       setFaviconUrl(apiConfig.faviconUrl || '');
+      setStorefrontStyle(apiConfig.storefrontStyle || 'editorial');
+      setInstagramUrl(apiConfig.instagramUrl || '');
+      setTiktokUrl(apiConfig.tiktokUrl || '');
+      setFacebookUrl(apiConfig.facebookUrl || '');
     }
   }, [apiConfig?.storeId, apiConfig?.updatedAt]);
 
@@ -398,7 +424,11 @@ export const SettingsTab: React.FC<Props> = ({
       promoCoupons,
       whatsappConfirmTemplate: whatsappConfirmTemplate.trim(),
       whatsappShippingTemplate: whatsappShippingTemplate.trim(),
-      faviconUrl: cleanFavicon
+      faviconUrl: cleanFavicon,
+      storefrontStyle,
+      instagramUrl: instagramUrl.trim(),
+      tiktokUrl: tiktokUrl.trim(),
+      facebookUrl: facebookUrl.trim()
     });
     applyBrowserBranding({
       title: name.trim(),
@@ -1114,16 +1144,17 @@ export const SettingsTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Storefront appearance: theme mode */}
-        <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        {/* Storefront appearance: theme mode + modern visual style presets + social links */}
+        <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
           <h3 className="text-sm font-bold flex items-center gap-2">
             <Palette className="w-4 h-4 text-emerald-600" />
-            <span>مظهر واجهة المتجر</span>
+            <span>مظهر ونمط واجهة المتجر</span>
           </h3>
+
           <div className="grid grid-cols-2 gap-3">
             {([
-              { id: 'dark', label: 'داكن فاخر', bg: '#0d0f0e', fg: '#efe9dc', line: '#2a2f2b' },
-              { id: 'light', label: 'فاتح كلاسيكي', bg: '#fbf8f2', fg: '#2a2118', line: '#e6dccb' }
+              { id: 'dark', label: 'الوضع الداكن', bg: '#0d0f0e', fg: '#efe9dc', line: '#2a2f2b' },
+              { id: 'light', label: 'الوضع الفاتح', bg: '#fbf8f2', fg: '#2a2118', line: '#e6dccb' }
             ] as const).map(t => (
               <button
                 type="button"
@@ -1148,6 +1179,161 @@ export const SettingsTab: React.FC<Props> = ({
               </button>
             ))}
           </div>
+
+          {/* 4 Modern Visual Style Presets */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                الشخصية البصرية للمتجر (4 أنماط عصرية)
+              </h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                اختر الهوية المعمارية للأزرار والبطاقات والألوان لتمنح متجرك طابع علامة تجارية حديثة.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {([
+                {
+                  id: 'editorial',
+                  name: 'فاخر تحريري',
+                  desc: 'إطارات أنيقة وزوايا هادئة للعلامات الراقية',
+                  cardRadius: '4px',
+                  btnRadius: '9999px',
+                  bg: storefrontTheme === 'light' ? '#fbf8f2' : '#0c0d0c',
+                  panel: storefrontTheme === 'light' ? '#ffffff' : '#141614',
+                  line: storefrontTheme === 'light' ? '#e6dccb' : '#262925'
+                },
+                {
+                  id: 'minimal',
+                  name: 'بسيط وعصري',
+                  desc: 'خطوط نظيفة ومظهر متاجر الأزياء الحديثة',
+                  cardRadius: '8px',
+                  btnRadius: '8px',
+                  bg: storefrontTheme === 'light' ? '#f7f7f5' : '#0f1012',
+                  panel: storefrontTheme === 'light' ? '#ffffff' : '#17191c',
+                  line: storefrontTheme === 'light' ? '#e4e4e0' : '#292c32'
+                },
+                {
+                  id: 'bold',
+                  name: 'جريء حديث',
+                  desc: 'بطاقات بارزة بزوايا منحنية وحضور قوي',
+                  cardRadius: '14px',
+                  btnRadius: '12px',
+                  bg: storefrontTheme === 'light' ? '#ffffff' : '#0a0b0e',
+                  panel: storefrontTheme === 'light' ? '#f5f6f8' : '#151820',
+                  line: storefrontTheme === 'light' ? '#dde1e8' : '#272c38'
+                },
+                {
+                  id: 'noir',
+                  name: 'داكن سينمائي',
+                  desc: 'أسود نقي وحواف حادة بطابع فاخر عالي التباين',
+                  cardRadius: '2px',
+                  btnRadius: '2px',
+                  bg: '#070707',
+                  panel: '#111111',
+                  line: '#262626'
+                }
+              ] as const).map(preset => {
+                const active = storefrontStyle === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setStorefrontStyle(preset.id)}
+                    aria-pressed={active}
+                    className={`rounded-xl border p-3 text-right cursor-pointer transition-all flex flex-col justify-between gap-2.5 ${
+                      active
+                        ? 'border-emerald-500 ring-2 ring-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/20'
+                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div
+                      className="p-2.5 space-y-2 border"
+                      style={{
+                        backgroundColor: preset.bg,
+                        borderColor: preset.line,
+                        borderRadius: preset.cardRadius
+                      }}
+                    >
+                      <div
+                        className="h-10 w-full border"
+                        style={{
+                          backgroundColor: preset.panel,
+                          borderColor: preset.line,
+                          borderRadius: preset.cardRadius
+                        }}
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="h-2 w-1/2 rounded-full opacity-50" style={{ backgroundColor: preset.line }} />
+                        <div
+                          className="h-4 w-12"
+                          style={{
+                            backgroundColor: brandColor,
+                            borderRadius: preset.btnRadius
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-xs font-extrabold block text-slate-900 dark:text-white">
+                        {preset.name}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug block mt-0.5">
+                        {preset.desc}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Storefront Footer Social Links */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                حسابات التواصل الاجتماعي في تذييل المتجر (اختياري)
+              </h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                تظهر تلقائياً في أسفل واجهة المتجر لتعزيز ثقة الزبائن بعلامتك التجارية.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold mb-1">رابط Instagram</label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={instagramUrl}
+                  onChange={e => setInstagramUrl(e.target.value)}
+                  placeholder="https://instagram.com/yourstore"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1">رابط TikTok</label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={tiktokUrl}
+                  onChange={e => setTiktokUrl(e.target.value)}
+                  placeholder="https://tiktok.com/@yourstore"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1">رابط Facebook</label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={facebookUrl}
+                  onChange={e => setFacebookUrl(e.target.value)}
+                  placeholder="https://facebook.com/yourstore"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
           <p className="text-[11px] text-slate-500">
             يتغير مظهر الصفحة الرئيسية للمتجر بعد حفظ الإعدادات. لون التمييز يؤخذ من لون الهوية في الأسفل.
           </p>

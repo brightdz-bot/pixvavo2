@@ -30,6 +30,85 @@
   font-family: var(--lp-font-head, var(--lp-font-body, 'Tajawal')), 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
+/* Modern Brand Storefront Theme Tokens (Light / Dark + 4 Architectural Presets) */
+.sf-dark {
+  --sf-ink: #0c0d0c;
+  --sf-panel: #151715;
+  --sf-panel-2: #1d201d;
+  --sf-ivory: #f4f0e6;
+  --sf-mute: #a39e93;
+  --sf-line: rgba(244, 240, 230, 0.12);
+  --sf-line-strong: rgba(244, 240, 230, 0.22);
+  --sf-radius-card: 0.75rem;
+  --sf-radius-btn: 0.5rem;
+}
+
+.sf-light {
+  --sf-ink: #faf9f6;
+  --sf-panel: #ffffff;
+  --sf-panel-2: #f2f0eb;
+  --sf-ivory: #161614;
+  --sf-mute: #64615a;
+  --sf-line: rgba(22, 22, 20, 0.1);
+  --sf-line-strong: rgba(22, 22, 20, 0.2);
+  --sf-radius-card: 0.75rem;
+  --sf-radius-btn: 0.5rem;
+}
+
+/* Preset 1: Editorial Luxury (sharp architectural corners, gallery breathing room) */
+.sf-style-editorial {
+  --sf-radius-card: 0.25rem;
+  --sf-radius-btn: 0.25rem;
+}
+
+/* Preset 2: Minimalist Boutique (soft refined geometry, serene surfaces) */
+.sf-style-minimal {
+  --sf-radius-card: 1rem;
+  --sf-radius-btn: 0.75rem;
+}
+
+/* Preset 3: Bold Modern Streetwear (crisp strong borders, punchy contrast) */
+.sf-style-bold {
+  --sf-radius-card: 0.5rem;
+  --sf-radius-btn: 0.375rem;
+}
+.sf-dark.sf-style-bold {
+  --sf-ink: #09090b;
+  --sf-panel: #121216;
+  --sf-panel-2: #1c1c22;
+  --sf-line: rgba(255, 255, 255, 0.14);
+}
+.sf-light.sf-style-bold {
+  --sf-ink: #ffffff;
+  --sf-panel: #f8f8fa;
+  --sf-panel-2: #efefef;
+  --sf-line: rgba(15, 23, 42, 0.14);
+}
+
+/* Preset 4: Noir Cinema (deep obsidian backdrop, warm ivory typography) */
+.sf-style-noir {
+  --sf-ink: #08090a;
+  --sf-panel: #111316;
+  --sf-panel-2: #191c21;
+  --sf-ivory: #f6f4ef;
+  --sf-mute: #9ca3af;
+  --sf-line: rgba(255, 255, 255, 0.11);
+  --sf-line-strong: rgba(255, 255, 255, 0.22);
+  --sf-radius-card: 0.625rem;
+  --sf-radius-btn: 0.5rem;
+}
+
+.sf-storefront {
+  font-family: var(--sf-font-body, 'IBM Plex Sans Arabic'), 'Tajawal', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.sf-storefront h1,
+.sf-storefront h2,
+.sf-storefront h3,
+.sf-storefront .sf-heading {
+  font-family: var(--sf-font-head, var(--sf-font-body, 'Reem Kufi')), 'Cairo', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
 /* Lightweight GPU-composited storefront animations (replaces heavy JS motion runtime) */
 @keyframes sfFadeIn {
   from {
@@ -62,6 +141,17 @@
   }
 }
 
+@keyframes sfDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .sf-fade-in {
   animation: sfFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -72,6 +162,10 @@
 
 .sf-slide-up {
   animation: sfSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sf-drawer-in {
+  animation: sfDrawerIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {

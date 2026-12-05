@@ -340,6 +340,10 @@ export interface StoreApiConfig {
   whatsappShippingTemplate?: string;
   whatsappAbandonedTemplate?: string;
   faviconUrl?: string;
+  storefrontStyle?: 'editorial' | 'minimal' | 'bold' | 'noir';
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
   chargilyEnabled?: boolean;
   chargilyMode?: 'test' | 'live';
   chargilyApiKey?: string;

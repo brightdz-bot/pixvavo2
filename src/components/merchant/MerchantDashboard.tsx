@@ -1219,7 +1219,15 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     updated: Store,
     apiExtras?: Pick<
       StoreApiConfig,
-      'promoCodesEnabled' | 'promoCoupons' | 'whatsappConfirmTemplate' | 'whatsappShippingTemplate' | 'faviconUrl'
+      | 'promoCodesEnabled'
+      | 'promoCoupons'
+      | 'whatsappConfirmTemplate'
+      | 'whatsappShippingTemplate'
+      | 'faviconUrl'
+      | 'storefrontStyle'
+      | 'instagramUrl'
+      | 'tiktokUrl'
+      | 'facebookUrl'
     >
   ) => {
     const res = await storage.saveStore(updated);
@@ -1259,6 +1267,10 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         | 'whatsappShippingTemplate'
         | 'whatsappAbandonedTemplate'
         | 'faviconUrl'
+        | 'storefrontStyle'
+        | 'instagramUrl'
+        | 'tiktokUrl'
+        | 'facebookUrl'
       >
     >,
     successMsg = 'تم التحديث بنجاح'

@@ -89,6 +89,10 @@ export interface ServerStoreApiConfig {
   whatsappConfirmTemplate?: string;
   whatsappShippingTemplate?: string;
   faviconUrl?: string;
+  storefrontStyle?: 'editorial' | 'minimal' | 'bold' | 'noir';
+  instagramUrl?: string;
+  tiktokUrl?: string;
+  facebookUrl?: string;
   chargilyEnabled?: boolean;
   chargilyMode?: 'test' | 'live';
   chargilyApiKey?: string;
@@ -2664,6 +2668,10 @@ export function createApiApp(): Express {
         whatsappConfirmTemplate: '',
         whatsappShippingTemplate: '',
         faviconUrl: '',
+        storefrontStyle: 'editorial',
+        instagramUrl: '',
+        tiktokUrl: '',
+        facebookUrl: '',
         metaPixelId: '',
         tiktokPixelId: '',
         promoCodesEnabled: true,
@@ -2684,6 +2692,10 @@ export function createApiApp(): Express {
       whatsappConfirmTemplate: cfg?.whatsappConfirmTemplate || '',
       whatsappShippingTemplate: cfg?.whatsappShippingTemplate || '',
       faviconUrl: cfg?.faviconUrl || '',
+      storefrontStyle: cfg?.storefrontStyle || 'editorial',
+      instagramUrl: cfg?.instagramUrl || '',
+      tiktokUrl: cfg?.tiktokUrl || '',
+      facebookUrl: cfg?.facebookUrl || '',
       metaPixelId: cfg?.metaPixelId || '',
       tiktokPixelId: cfg?.tiktokPixelId || '',
       promoCodesEnabled: cfg?.promoCodesEnabled !== false,
