@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense } from 'react';
 import {
   LandingPage,
+  LandingPageLayoutStyle,
   LandingPageOffer,
   LandingPageTheme,
   ProductVariant,
@@ -8,6 +9,18 @@ import {
   LandingPageFaq
 } from '../../types';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS, formatDZD } from '../../data/wilayas';
+import {
+  findLandingTemplate,
+  resolveLandingLayoutStyle,
+  isLandingSectionVisible,
+  buildAllVisibleSectionVisibility,
+  resolveOrderFormConfig,
+  resolveHeroBlockOrder,
+  resolvePageBandOrder,
+  resolveTextAlign,
+  textAlignClass,
+  rtlFlexJustifyClass
+} from '../../data/landingTemplates';
 import { DEFAULT_ASSETS } from '../../data/defaultAssets';
 import {
   HEADING_FONTS,
@@ -18,6 +31,8 @@ import {
   loadFonts
 } from '../../data/fonts';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { LandingTemplatePickerModal } from './LandingTemplatePickerModal';
+import { LandingSectionVisibilityPanel } from './LandingSectionVisibilityPanel';
 import type { ImageAspectPresetId } from '../common/ImageRepositionModal';
 import { buildLandingPageUrl } from '../../utils/urlRouting';
 import { resizeImageToDataUrl, resizeDetailImageToDataUrl } from '../../services/branding';
@@ -50,7 +65,8 @@ import {
   HelpCircle,
   X,
   Move,
-  GripVertical
+  GripVertical,
+  LayoutTemplate
 } from 'lucide-react';
 
 const ImageRepositionModal = React.lazy(() =>
@@ -86,8 +102,17 @@ interface Props {
   onPreviewPage: (slug: string) => void;
 }
 
-function createEmptyPage(storeId: string): LandingPage {
+function createEmptyPage(
+  storeId: string,
+  layoutStyle: LandingPageLayoutStyle = 'classic',
+  applyDefaultPalette = true
+): LandingPage {
   const rand = Math.random().toString(36).substring(2, 6);
+  const template = findLandingTemplate(layoutStyle);
+  const initialTheme: LandingPageTheme = applyDefaultPalette
+    ? { ...template.defaultTheme, layoutStyle }
+    : { ...LANDING_THEME_PRESETS[0], layoutStyle };
+
   return {
     id: 'lp_' + Math.random().toString(36).substring(2, 9),
     storeId,
@@ -137,11 +162,12 @@ function createEmptyPage(storeId: string): LandingPage {
         isDefault: false
       }
     ],
-    theme: { ...LANDING_THEME_PRESETS[0] },
+    theme: initialTheme,
     integrations: {
       pixelId: '',
       whatsappNumber: '',
-      googleSheetWebhook: ''
+      googleSheetWebhook: '',
+      sectionVisibility: buildAllVisibleSectionVisibility()
     },
     isPublished: true,
     createdAt: new Date().toISOString(),
@@ -186,6 +212,7 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [draggedDetailIdx, setDraggedDetailIdx] = useState<number | null>(null);
   const [dragOverDetailIdx, setDragOverDetailIdx] = useState<number | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [templatePickerMode, setTemplatePickerMode] = useState<'create' | 'switch' | null>(null);
 
   const isEditorOpen = Boolean(editingPage);
   const editingPageId = editingPage?.id || null;
@@ -570,10 +597,36 @@ export const LandingPagesTab: React.FC<Props> = ({
       ...editingPage,
       theme: {
         ...preset,
+        layoutStyle: editingPage.theme.layoutStyle || 'classic',
         headingFont: editingPage.theme.headingFont,
         bodyFont: editingPage.theme.bodyFont
       }
     });
+  };
+
+  const handleConfirmTemplatePicker = (
+    style: LandingPageLayoutStyle,
+    applyDefaultPalette: boolean
+  ) => {
+    const mode = templatePickerMode;
+    setTemplatePickerMode(null);
+    if (mode === 'create') {
+      setEditingPage(createEmptyPage(storeId, style, applyDefaultPalette));
+      return;
+    }
+    if (mode === 'switch' && editingPage) {
+      const tpl = findLandingTemplate(style);
+      setEditingPage({
+        ...editingPage,
+        theme: applyDefaultPalette
+          ? { ...tpl.defaultTheme, layoutStyle: style }
+          : { ...editingPage.theme, layoutStyle: style },
+        integrations: {
+          ...editingPage.integrations,
+          pageSectionOrder: undefined
+        }
+      });
+    }
   };
 
   const handleAddVariantPreset = (preset: 'color' | 'size' | 'custom') => {
@@ -768,16 +821,28 @@ export const LandingPagesTab: React.FC<Props> = ({
   // --- EDITOR MODE ---
   if (editingPage) {
     const t = editingPage.theme;
+    const activeLayoutStyle = resolveLandingLayoutStyle(editingPage);
+    const activeTemplate = findLandingTemplate(activeLayoutStyle);
     const previewOffer = editingPage.offers.find(o => o.isDefault) || editingPage.offers[0];
+    const showBlock = (key: Parameters<typeof isLandingSectionVisible>[1]) =>
+      isLandingSectionVisible(editingPage, key);
 
     return (
       <div className="space-y-6">
+        <LandingTemplatePickerModal
+          isOpen={templatePickerMode === 'switch'}
+          mode="switch"
+          currentStyle={activeLayoutStyle}
+          onClose={() => setTemplatePickerMode(null)}
+          onConfirm={handleConfirmTemplatePicker}
+        />
+
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setEditingPage(null)}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
@@ -788,10 +853,19 @@ export const LandingPagesTab: React.FC<Props> = ({
                   : 'إنشاء صفحة هبوط جديدة'}
               </h2>
               <p className="text-xs text-slate-500">
-                خصص المنتج، الباقات، قالب الألوان الخاص بالصفحة، وإعدادات البكسل وواتساب
+                الستايل الحالي: <strong className="text-slate-800 dark:text-slate-200">{activeTemplate.name}</strong> · خصّص المحتوى وأظهر أو أخفِ أي مربع كما تشاء
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setTemplatePickerMode('switch')}
+            className="px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+          >
+            <LayoutTemplate className="w-4 h-4" />
+            <span>تغيير ستايل الصفحة ({activeTemplate.name})</span>
+          </button>
         </div>
 
         {editorError && (
@@ -803,6 +877,61 @@ export const LandingPagesTab: React.FC<Props> = ({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Form Column */}
           <form onSubmit={handleSubmitEditor} className="xl:col-span-7 space-y-5">
+            {/* 0. Section Visibility, Form Fields & Text Positioning Hub */}
+            <LandingSectionVisibilityPanel
+              layoutStyle={activeLayoutStyle}
+              visibility={editingPage.integrations.sectionVisibility}
+              orderFormConfig={editingPage.integrations.orderFormConfig}
+              heroElementOrder={editingPage.integrations.heroElementOrder}
+              pageSectionOrder={editingPage.integrations.pageSectionOrder}
+              textAlignments={editingPage.integrations.textAlignments}
+              onChangeVisibility={nextVis =>
+                setEditingPage({
+                  ...editingPage,
+                  integrations: {
+                    ...editingPage.integrations,
+                    sectionVisibility: nextVis
+                  }
+                })
+              }
+              onChangeOrderFormConfig={nextCfg =>
+                setEditingPage({
+                  ...editingPage,
+                  integrations: {
+                    ...editingPage.integrations,
+                    orderFormConfig: nextCfg
+                  }
+                })
+              }
+              onChangeHeroElementOrder={nextOrder =>
+                setEditingPage({
+                  ...editingPage,
+                  integrations: {
+                    ...editingPage.integrations,
+                    heroElementOrder: nextOrder
+                  }
+                })
+              }
+              onChangePageSectionOrder={nextBands =>
+                setEditingPage({
+                  ...editingPage,
+                  integrations: {
+                    ...editingPage.integrations,
+                    pageSectionOrder: nextBands
+                  }
+                })
+              }
+              onChangeTextAlignments={nextAlign =>
+                setEditingPage({
+                  ...editingPage,
+                  integrations: {
+                    ...editingPage.integrations,
+                    textAlignments: nextAlign
+                  }
+                })
+              }
+            />
+
             {/* 1. Basic Info */}
             <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="flex items-center justify-between">
@@ -2641,15 +2770,24 @@ export const LandingPagesTab: React.FC<Props> = ({
             </div>
           </form>
 
-          {/* Live Mini-Preview Column */}
+          {/* Live Mini-Preview Column (Style + Visibility Synced) */}
           <div className="xl:col-span-5 xl:sticky xl:top-24 space-y-3">
-            <div className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
-              <Eye className="w-4 h-4 text-emerald-600" />
-              <span>معاينة حية لمظهر صفحة الهبوط</span>
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-500">
+              <div className="flex items-center gap-1.5">
+                <Eye className="w-4 h-4 text-emerald-600" />
+                <span>معاينة حية: {activeTemplate.name}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTemplatePickerMode('switch')}
+                className="text-[11px] font-bold text-emerald-600 hover:underline cursor-pointer"
+              >
+                تبديل الشكل
+              </button>
             </div>
 
             <div
-              className="rounded-3xl overflow-hidden border shadow-xl lp-custom-fonts"
+              className="rounded-3xl overflow-hidden border shadow-xl lp-custom-fonts max-h-[82vh] overflow-y-auto"
               style={
                 {
                   backgroundColor: t.bgColor,
@@ -2664,168 +2802,526 @@ export const LandingPagesTab: React.FC<Props> = ({
                 } as React.CSSProperties
               }
             >
-              <div
-                className="py-1.5 px-3 text-center text-[11px] font-bold text-white"
-                style={{ backgroundColor: t.primaryHoverColor }}
-              >
-                توصيل سريع لكافة الـ 58 ولاية | الدفع عند الاستلام
-              </div>
-
-              <div className="p-5 space-y-4">
-                {(() => {
-                  const previewGallery = Array.from(
-                    new Set([editingPage.mainImage, ...(editingPage.galleryImages || [])].filter(Boolean))
-                  ).slice(0, 5);
-                  const activePreviewImage =
-                    previewImageUrl && previewGallery.includes(previewImageUrl)
-                      ? previewImageUrl
-                      : editingPage.mainImage || previewGallery[0] || DEFAULT_ASSETS.towelHolderMain;
-                  const activeIdx = Math.max(0, previewGallery.indexOf(activePreviewImage));
-
-                  return (
-                    <div className="space-y-2.5">
-                      <div className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-white border" style={{ borderColor: t.borderColor }}>
-                        {editingPage.badgeText && (
-                          <span
-                            className="absolute top-3 right-3 z-10 text-white text-[10px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1"
-                            style={{ backgroundColor: t.accentColor }}
-                          >
-                            <Flame className="w-3 h-3" />
-                            <span>{editingPage.badgeText}</span>
-                          </span>
-                        )}
-                        <img
-                          src={activePreviewImage}
-                          alt="Preview"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                        {previewGallery.length > 1 && (
-                          <span
-                            className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-bold tabular-nums backdrop-blur-sm"
-                            dir="ltr"
-                          >
-                            {activeIdx + 1} / {previewGallery.length}
-                          </span>
-                        )}
-                      </div>
-
-                      {previewGallery.length > 1 && (
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
-                          {previewGallery.map((imgUrl, idx) => {
-                            const isSelected = activePreviewImage === imgUrl;
-                            return (
-                              <button
-                                key={`live-prev-thumb-${idx}`}
-                                type="button"
-                                onClick={() => setPreviewImageUrl(imgUrl)}
-                                className={`relative rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
-                                  previewGallery.length >= 5
-                                    ? 'w-[calc(20%-5px)] h-11'
-                                    : 'w-[calc(25%-5px)] max-w-[72px] h-11'
-                                }`}
-                                style={{
-                                  borderColor: isSelected ? t.primaryColor : 'transparent',
-                                  backgroundColor: t.surfaceColor
-                                }}
-                              >
-                                <img
-                                  src={imgUrl}
-                                  alt={`معاينة ${idx + 1}`}
-                                  referrerPolicy="no-referrer"
-                                  className={`w-full h-full object-cover transition-opacity ${
-                                    isSelected ? 'opacity-100' : 'opacity-70 hover:opacity-100'
-                                  }`}
-                                />
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-0.5 text-amber-400">
-                    {[0, 1, 2, 3, 4].map(i => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-amber-400" />
-                    ))}
-                  </div>
-                  <h4 className="font-black text-lg leading-snug">
-                    {editingPage.title || 'عنوان المنتج سيظهر هنا'}{' '}
-                    {editingPage.highlightTitle && (
-                      <span style={{ color: t.primaryColor }}>{editingPage.highlightTitle}</span>
-                    )}
-                  </h4>
-                  <p className="text-xs opacity-80 line-clamp-2">
-                    {editingPage.description || 'وصف مختصر للمنتج ومزاياه...'}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  {editingPage.offers.slice(0, 3).map(o => (
-                    <div
-                      key={o.id}
-                      className="p-2.5 rounded-xl border flex items-center justify-between text-xs"
-                      style={{
-                        backgroundColor: o.isDefault ? t.softTintColor : t.surfaceColor,
-                        borderColor: o.isDefault ? t.primaryColor : t.borderColor
-                      }}
-                    >
-                      <span className="font-bold">{o.title}</span>
-                      <span className="font-black tabular-nums" style={{ color: t.primaryColor }}>
-                        {formatDZD(o.price)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                {(editingPage.variants || []).length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    {(editingPage.variants || []).slice(0, 2).map(v => (
-                      <div key={v.id} className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                        <span className="font-bold opacity-80">{v.name}:</span>
-                        {v.options.slice(0, 4).map((opt, idx) => (
-                          <span
-                            key={opt}
-                            className="px-2 py-0.5 rounded-md border font-bold"
-                            style={{
-                              borderColor: idx === 0 ? t.primaryColor : t.borderColor,
-                              backgroundColor: idx === 0 ? t.softTintColor : 'transparent'
-                            }}
-                          >
-                            {opt}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
+              {/* 1. Announcement Bar */}
+              {showBlock('announcementBar') && (
                 <div
-                  className="py-3 rounded-xl text-white font-bold text-xs text-center shadow"
-                  style={{ backgroundColor: t.primaryColor }}
+                  className={`py-1.5 px-3 text-[11px] font-bold text-white ${textAlignClass(
+                    resolveTextAlign(editingPage.integrations.textAlignments, 'announcement', 'center')
+                  )}`}
+                  style={{ backgroundColor: t.primaryHoverColor }}
                 >
-                  أطلب الآن - {formatDZD(previewOffer?.price || 0)}
-                </div>
-              </div>
-
-              {getEditingDetailImages(editingPage).length > 0 && (
-                <div className="w-full flex flex-col leading-none border-t" style={{ borderColor: t.borderColor }}>
-                  {getEditingDetailImages(editingPage)
-                    .slice(0, 3)
-                    .map((imgUrl, idx) => (
-                      <img
-                        key={`preview-detail-${idx}`}
-                        src={imgUrl}
-                        alt={`معاينة تعريفية ${idx + 1}`}
-                        referrerPolicy="no-referrer"
-                        className="block w-full h-auto object-cover"
-                      />
-                    ))}
+                  توصيل سريع لكافة الـ 58 ولاية | الدفع عند الاستلام
                 </div>
               )}
+
+              {/* 2. Header */}
+              {showBlock('header') && (
+                <div
+                  className="px-4 py-2.5 flex items-center justify-between border-b text-[11px]"
+                  style={{ backgroundColor: t.surfaceColor, borderColor: t.borderColor }}
+                >
+                  <div className="flex items-center gap-2 font-bold">
+                    <span
+                      className="w-5 h-5 rounded-full inline-block"
+                      style={{ backgroundColor: t.primaryColor }}
+                    />
+                    <span>المتجر</span>
+                  </div>
+                  <span
+                    className="px-2.5 py-1 rounded-full text-white font-bold text-[10px]"
+                    style={{ backgroundColor: t.primaryColor }}
+                  >
+                    اطلب الآن
+                  </span>
+                </div>
+              )}
+
+              {(() => {
+                const previewGallery = Array.from(
+                  new Set([editingPage.mainImage, ...(editingPage.galleryImages || [])].filter(Boolean))
+                ).slice(0, 5);
+                const activePreviewImage =
+                  previewImageUrl && previewGallery.includes(previewImageUrl)
+                    ? previewImageUrl
+                    : editingPage.mainImage || previewGallery[0] || DEFAULT_ASSETS.towelHolderMain;
+                const activeIdx = Math.max(0, previewGallery.indexOf(activePreviewImage));
+
+                const isEditorial = activeLayoutStyle === 'editorial_luxury';
+                const isDirectSplit = activeLayoutStyle === 'direct_split';
+                const isVisualStory = activeLayoutStyle === 'visual_story';
+
+                const alignments = editingPage.integrations.textAlignments;
+                const defaultHeroAlign = isVisualStory ? 'center' : 'right';
+                const heroMetaAlign = resolveTextAlign(alignments, 'heroMeta', defaultHeroAlign);
+                const heroTitleAlign = resolveTextAlign(alignments, 'heroTitle', defaultHeroAlign);
+                const heroDescAlign = resolveTextAlign(alignments, 'heroDescription', defaultHeroAlign);
+                const formHeaderAlign = resolveTextAlign(alignments, 'orderFormHeader', 'center');
+                const reviewsHeaderAlign = resolveTextAlign(alignments, 'reviewsHeader', isEditorial ? 'right' : 'center');
+                const faqHeaderAlign = resolveTextAlign(alignments, 'faqHeader', 'center');
+                const footerAlign = resolveTextAlign(alignments, 'footer', 'center');
+
+                const heroOrder = resolveHeroBlockOrder(editingPage);
+                const bandOrder = resolvePageBandOrder(editingPage);
+                const formCfg = resolveOrderFormConfig(editingPage);
+
+                const renderPreviewGallery = () => (
+                  <div className={isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 ? 'flex gap-2 items-stretch' : 'space-y-2.5'}>
+                    {isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 && (
+                      <div className="w-12 flex flex-col gap-1.5 shrink-0">
+                        {previewGallery.map((imgUrl, idx) => {
+                          const isSelected = activePreviewImage === imgUrl;
+                          return (
+                            <button
+                              key={`ed-prev-thumb-${idx}`}
+                              type="button"
+                              onClick={() => setPreviewImageUrl(imgUrl)}
+                              className="w-12 h-12 rounded-sm overflow-hidden border-2 cursor-pointer"
+                              style={{
+                                borderColor: isSelected ? t.primaryColor : t.borderColor,
+                                backgroundColor: t.surfaceColor
+                              }}
+                            >
+                              <img
+                                src={imgUrl}
+                                alt={`معاينة ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className={`w-full h-full object-cover ${isSelected ? 'opacity-100' : 'opacity-65'}`}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div
+                      className={`relative overflow-hidden bg-white border flex-1 ${
+                        isEditorial
+                          ? 'aspect-[4/5] rounded-sm'
+                          : isVisualStory
+                          ? 'aspect-[16/10] rounded-2xl'
+                          : 'aspect-[4/3] rounded-2xl'
+                      }`}
+                      style={{ borderColor: t.borderColor }}
+                    >
+                      {showBlock('badge') && editingPage.badgeText && !isVisualStory && (
+                        <span
+                          className={`absolute top-2.5 right-2.5 z-10 text-white text-[10px] font-bold px-2.5 py-1 flex items-center gap-1 ${
+                            isEditorial ? 'rounded-sm' : 'rounded-full'
+                          }`}
+                          style={{ backgroundColor: t.accentColor }}
+                        >
+                          <Flame className="w-3 h-3" />
+                          <span>{editingPage.badgeText}</span>
+                        </span>
+                      )}
+                      <img
+                        src={activePreviewImage}
+                        alt="Preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      {previewGallery.length > 1 && (
+                        <span
+                          className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-bold tabular-nums backdrop-blur-sm"
+                          dir="ltr"
+                        >
+                          {activeIdx + 1} / {previewGallery.length}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {previewGallery.map((imgUrl, idx) => {
+                          const isSelected = activePreviewImage === imgUrl;
+                          return (
+                            <button
+                              key={`live-prev-thumb-${idx}`}
+                              type="button"
+                              onClick={() => setPreviewImageUrl(imgUrl)}
+                              className={`relative rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
+                                previewGallery.length >= 5
+                                  ? 'w-[calc(20%-5px)] h-11'
+                                  : 'w-[calc(25%-5px)] max-w-[72px] h-11'
+                              }`}
+                              style={{
+                                borderColor: isSelected ? t.primaryColor : 'transparent',
+                                backgroundColor: t.surfaceColor
+                              }}
+                            >
+                              <img
+                                src={imgUrl}
+                                alt={`معاينة ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className={`w-full h-full object-cover transition-opacity ${
+                                  isSelected ? 'opacity-100' : 'opacity-70 hover:opacity-100'
+                                }`}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+
+                const renderPreviewHeroBlock = (blockKey: typeof heroOrder[number]) => {
+                  switch (blockKey) {
+                    case 'rating':
+                      if (!showBlock('heroRating') && !(isEditorial || isVisualStory)) return null;
+                      return (
+                        <div key="prev-rating" className="space-y-1">
+                          {(isEditorial || isVisualStory) && showBlock('badge') && (
+                            <div
+                              className={`text-[10px] font-bold tracking-wide ${textAlignClass(heroMetaAlign)}`}
+                              style={{ color: isVisualStory ? t.primaryColor : undefined }}
+                            >
+                              {editingPage.category}
+                              {editingPage.badgeText ? ` · ${editingPage.badgeText}` : ''}
+                            </div>
+                          )}
+                          {showBlock('heroRating') && (
+                            <div className={`flex items-center gap-0.5 text-amber-400 ${rtlFlexJustifyClass(heroMetaAlign)}`}>
+                              {[0, 1, 2, 3, 4].map(i => (
+                                <Star key={i} className="w-3.5 h-3.5 fill-amber-400" />
+                              ))}
+                              <span className="text-[10px] opacity-70 mr-1">(تقييم ممتاز)</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    case 'urgency':
+                      if (!showBlock('urgencyBar')) return null;
+                      return (
+                        <div
+                          key="prev-urgency"
+                          className="px-3 py-2 rounded-lg text-[11px] font-bold flex items-center justify-between border"
+                          style={{
+                            backgroundColor: t.softTintColor,
+                            borderColor: t.borderColor,
+                            color: t.primaryColor
+                          }}
+                        >
+                          <span>متبقي في المخزون: {editingPage.stock} قطعة</span>
+                          <span>عرض محدود</span>
+                        </div>
+                      );
+                    case 'title':
+                      return (
+                        <h4
+                          key="prev-title"
+                          className={`font-black text-lg leading-snug ${textAlignClass(heroTitleAlign)}`}
+                        >
+                          {editingPage.title || 'عنوان المنتج سيظهر هنا'}{' '}
+                          {editingPage.highlightTitle && (
+                            <span style={{ color: t.primaryColor }}>{editingPage.highlightTitle}</span>
+                          )}
+                        </h4>
+                      );
+                    case 'description':
+                      return (
+                        <p
+                          key="prev-desc"
+                          className={`text-xs opacity-80 line-clamp-2 ${textAlignClass(heroDescAlign)}`}
+                        >
+                          {editingPage.description || 'وصف مختصر للمنتج ومزاياه...'}
+                        </p>
+                      );
+                    case 'offers':
+                      if (!showBlock('offersSection')) return null;
+                      return (
+                        <div key="prev-offers" className="space-y-2">
+                          <div
+                            className={isEditorial ? 'divide-y border-y' : 'space-y-2'}
+                            style={{ borderColor: t.borderColor }}
+                          >
+                            {editingPage.offers.slice(0, 3).map(o => (
+                              <div
+                                key={o.id}
+                                className={
+                                  isEditorial
+                                    ? 'py-2.5 px-1 flex items-center justify-between text-xs'
+                                    : 'p-2.5 rounded-xl border flex items-center justify-between text-xs'
+                                }
+                                style={
+                                  isEditorial
+                                    ? { borderColor: t.borderColor }
+                                    : {
+                                        backgroundColor: o.isDefault ? t.softTintColor : t.surfaceColor,
+                                        borderColor: o.isDefault ? t.primaryColor : t.borderColor
+                                      }
+                                }
+                              >
+                                <span className="font-bold flex items-center gap-1.5">
+                                  {isEditorial && (
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full border inline-block"
+                                      style={{
+                                        borderColor: t.primaryColor,
+                                        backgroundColor: o.isDefault ? t.primaryColor : 'transparent'
+                                      }}
+                                    />
+                                  )}
+                                  {o.title}
+                                </span>
+                                <span className="font-black tabular-nums" style={{ color: t.primaryColor }}>
+                                  {formatDZD(o.price)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                          {(editingPage.variants || []).length > 0 && (
+                            <div className="space-y-1.5 pt-0.5">
+                              {(editingPage.variants || []).slice(0, 2).map(v => (
+                                <div key={v.id} className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                  <span className="font-bold opacity-80">{v.name}:</span>
+                                  {v.options.slice(0, 4).map((opt, idx) => (
+                                    <span
+                                      key={opt}
+                                      className="px-2 py-0.5 rounded-md border font-bold"
+                                      style={{
+                                        borderColor: idx === 0 ? t.primaryColor : t.borderColor,
+                                        backgroundColor: idx === 0 ? t.softTintColor : 'transparent'
+                                      }}
+                                    >
+                                      {opt}
+                                    </span>
+                                  ))}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    case 'cta':
+                      if (!showBlock('heroCta') || isDirectSplit) return null;
+                      return (
+                        <div
+                          key="prev-cta"
+                          className={`py-2.5 text-white font-bold text-xs text-center shadow ${
+                            isEditorial ? 'rounded-full' : 'rounded-xl'
+                          }`}
+                          style={{ backgroundColor: t.primaryColor }}
+                        >
+                          أطلب الآن - {formatDZD(previewOffer?.price || 0)}
+                        </div>
+                      );
+                    default:
+                      return null;
+                  }
+                };
+
+                const renderPreviewOrderFormFields = () => {
+                  const visibleKeys = formCfg.fieldOrder.filter(k => formCfg.fields[k]);
+                  if (visibleKeys.length === 0) {
+                    return (
+                      <div className="text-[10px] opacity-60 text-center py-1">
+                        جميع حقول البيانات مخفية (تأكيد فوري مباشر)
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="space-y-1.5 text-[10px]">
+                      {visibleKeys.map(fk => {
+                        if (fk === 'deliveryType') {
+                          return (
+                            <div
+                              key={fk}
+                              className={`grid gap-1.5 ${
+                                formCfg.deliveryMode === 'both' ? 'grid-cols-2' : 'grid-cols-1'
+                              }`}
+                            >
+                              {formCfg.deliveryMode !== 'stop_only' && (
+                                <div
+                                  className="px-2 py-1.5 rounded-lg border font-bold flex items-center justify-between"
+                                  style={{
+                                    borderColor: t.primaryColor,
+                                    backgroundColor: t.softTintColor
+                                  }}
+                                >
+                                  <span>توصيل للمنزل</span>
+                                  <span style={{ color: t.primaryColor }}>600 دج</span>
+                                </div>
+                              )}
+                              {formCfg.deliveryMode !== 'home_only' && (
+                                <div
+                                  className="px-2 py-1.5 rounded-lg border font-bold flex items-center justify-between opacity-80"
+                                  style={{
+                                    borderColor:
+                                      formCfg.deliveryMode === 'stop_only' ? t.primaryColor : t.borderColor,
+                                    backgroundColor:
+                                      formCfg.deliveryMode === 'stop_only' ? t.softTintColor : 'transparent'
+                                  }}
+                                >
+                                  <span>مكتب الشحن</span>
+                                  <span style={{ color: t.primaryColor }}>400 دج</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
+                        const labelMap: Record<Exclude<typeof fk, 'deliveryType'>, string> = {
+                          fullName: 'الاسم الكامل',
+                          phone: 'رقم الهاتف',
+                          wilaya: 'الولاية (58 ولاية)',
+                          commune: 'البلدية'
+                        };
+                        return (
+                          <div
+                            key={fk}
+                            className="px-2.5 py-1.5 rounded-lg border opacity-75"
+                            style={{ borderColor: t.borderColor }}
+                          >
+                            {labelMap[fk]}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                };
+
+                const renderPreviewBand = (bandKey: typeof bandOrder[number]) => {
+                  switch (bandKey) {
+                    case 'hero':
+                      if (isDirectSplit) return null;
+                      return (
+                        <div key="band-hero" className="p-4 sm:p-5 space-y-3.5">
+                          {isVisualStory ? (
+                            <>
+                              {heroOrder
+                                .filter(k => k !== 'offers')
+                                .map(k => renderPreviewHeroBlock(k))}
+                              {renderPreviewGallery()}
+                              {renderPreviewHeroBlock('offers')}
+                            </>
+                          ) : (
+                            <>
+                              {renderPreviewGallery()}
+                              {heroOrder.map(k => renderPreviewHeroBlock(k))}
+                            </>
+                          )}
+                        </div>
+                      );
+                    case 'order':
+                      return (
+                        <div key="band-order" className="px-4 sm:px-5 pb-4 space-y-3">
+                          {isDirectSplit && (
+                            <div className="space-y-3 pt-4">
+                              {renderPreviewGallery()}
+                              {heroOrder.map(k => renderPreviewHeroBlock(k))}
+                            </div>
+                          )}
+
+                          {showBlock('orderTracker') && (
+                            <div
+                              className="p-2.5 rounded-xl border text-[10px] flex items-center justify-between opacity-85"
+                              style={{ backgroundColor: t.surfaceColor, borderColor: t.borderColor }}
+                            >
+                              <span className="font-bold">تتبع حالة طلبك برقم الطلب</span>
+                              <span style={{ color: t.primaryColor }}>بحث</span>
+                            </div>
+                          )}
+
+                          {showBlock('orderForm') && (
+                            <div
+                              className={`p-3 border space-y-2 ${isEditorial ? 'rounded-sm' : 'rounded-2xl'}`}
+                              style={{
+                                backgroundColor: t.surfaceColor,
+                                borderColor: isDirectSplit ? t.primaryColor : t.borderColor
+                              }}
+                            >
+                              <div className={`space-y-0.5 ${textAlignClass(formHeaderAlign)}`}>
+                                <div className="text-[11px] font-black">
+                                  {isDirectSplit ? 'اطلب الآن مباشرة (توصيل 58 ولاية)' : 'استمارة طلب المنتج'}
+                                </div>
+                                <div className="text-[10px] font-bold tabular-nums" style={{ color: t.primaryColor }}>
+                                  {formatDZD(previewOffer?.price || 0)}
+                                </div>
+                              </div>
+                              {renderPreviewOrderFormFields()}
+                              <div
+                                className={`py-2 text-center text-white text-[11px] font-bold ${
+                                  isEditorial ? 'rounded-full' : 'rounded-lg'
+                                }`}
+                                style={{ backgroundColor: t.primaryColor }}
+                              >
+                                تأكيد الطلب الآن
+                              </div>
+                            </div>
+                          )}
+
+                          {showBlock('faqSection') && (editingPage.faqs || []).length > 0 && (
+                            <div
+                              className={`p-2.5 rounded-xl border text-[10px] ${textAlignClass(faqHeaderAlign)}`}
+                              style={{ backgroundColor: t.surfaceColor, borderColor: t.borderColor }}
+                            >
+                              <span className="font-bold">الأسئلة الشائعة ({(editingPage.faqs || []).length})</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    case 'reviews':
+                      if (!showBlock('reviewsSection') || (editingPage.reviews || []).length === 0) {
+                        return null;
+                      }
+                      return (
+                        <div key="band-reviews" className="px-4 sm:px-5 pb-4">
+                          <div
+                            className="p-2.5 rounded-xl border text-[10px] space-y-1"
+                            style={{ backgroundColor: t.softTintColor, borderColor: t.borderColor }}
+                          >
+                            <div className={`font-bold ${textAlignClass(reviewsHeaderAlign)}`}>
+                              آراء الزبائن ({(editingPage.reviews || []).length})
+                            </div>
+                            <div className="opacity-80 line-clamp-1">
+                              «{(editingPage.reviews || [])[0]?.comment}»
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    case 'detailImages':
+                      if (!showBlock('detailImagesSection') || getEditingDetailImages(editingPage).length === 0) {
+                        return null;
+                      }
+                      return (
+                        <div
+                          key="band-details"
+                          className="w-full flex flex-col leading-none border-t"
+                          style={{ borderColor: t.borderColor }}
+                        >
+                          {getEditingDetailImages(editingPage)
+                            .slice(0, 3)
+                            .map((imgUrl, idx) => (
+                              <img
+                                key={`preview-detail-${idx}`}
+                                src={imgUrl}
+                                alt={`معاينة تعريفية ${idx + 1}`}
+                                referrerPolicy="no-referrer"
+                                className="block w-full h-auto object-cover"
+                              />
+                            ))}
+                        </div>
+                      );
+                    default:
+                      return null;
+                  }
+                };
+
+                return (
+                  <>
+                    {bandOrder.map(bandKey => renderPreviewBand(bandKey))}
+
+                    {showBlock('footer') && (
+                      <div
+                        className={`px-4 py-2.5 border-t text-[10px] opacity-70 ${textAlignClass(footerAlign)}`}
+                        style={{ backgroundColor: t.surfaceColor, borderColor: t.borderColor }}
+                      >
+                        جميع الحقوق محفوظة · الدفع عند الاستلام
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -2853,6 +3349,14 @@ export const LandingPagesTab: React.FC<Props> = ({
   // --- LIST VIEW ---
   return (
     <div className="space-y-6">
+      <LandingTemplatePickerModal
+        isOpen={templatePickerMode === 'create'}
+        mode="create"
+        currentStyle="classic"
+        onClose={() => setTemplatePickerMode(null)}
+        onConfirm={handleConfirmTemplatePicker}
+      />
+
       <ConfirmDialog
         isOpen={!!pageToDelete}
         danger
@@ -2877,12 +3381,13 @@ export const LandingPagesTab: React.FC<Props> = ({
             منشئ صفحات الهبوط
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            أنشئ صفحة مبيعات عالية التحويل لكل منتج بألوان مخصصة، باقات عروض، وتتبع بكسل وواتساب مستقل
+            اختر من بين 4 ستايلات احترافية لصفحة الهبوط، وتحكم في إظهار وإخفاء كل مربع بحرية كاملة
           </p>
         </div>
 
         <button
-          onClick={() => setEditingPage(createEmptyPage(storeId))}
+          type="button"
+          onClick={() => setTemplatePickerMode('create')}
           className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -2895,13 +3400,14 @@ export const LandingPagesTab: React.FC<Props> = ({
           <Layers className="w-10 h-10 text-slate-300 mx-auto" />
           <h3 className="text-sm font-bold">لا توجد صفحات هبوط بعد</h3>
           <p className="text-xs text-slate-500">
-            ابدأ بإنشاء أول صفحة هبوط بباقات عروض جاهزة وخريطة ألوان مخصصة.
+            اختر ستايل الصفحة المناسب لمنتجك من بين 4 تصاميم عصرية وابدأ البيع فوراً.
           </p>
           <button
-            onClick={() => setEditingPage(createEmptyPage(storeId))}
-            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+            type="button"
+            onClick={() => setTemplatePickerMode('create')}
+            className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
           >
-            إضافة أول صفحة
+            اختيار ستايل وإنشاء أول صفحة
           </button>
         </div>
       ) : (
@@ -2909,6 +3415,7 @@ export const LandingPagesTab: React.FC<Props> = ({
           {landingPages.map(lp => {
             const defOffer = lp.offers.find(o => o.isDefault) || lp.offers[0];
             const isQuickEditing = quickPricePageId === lp.id;
+            const lpTemplate = findLandingTemplate(resolveLandingLayoutStyle(lp));
             return (
               <div
                 key={lp.id}
@@ -2953,7 +3460,10 @@ export const LandingPagesTab: React.FC<Props> = ({
                         className="w-3.5 h-3.5 rounded-full border border-slate-200 shrink-0"
                         style={{ backgroundColor: lp.theme.primaryColor }}
                       />
-                      <span>{lp.theme.name}</span>
+                      <span className="font-semibold text-slate-600 dark:text-slate-300">
+                        {lpTemplate.name}
+                      </span>
+                      <span>· {lp.theme.name}</span>
                       {lp.integrations.pixelId && <span>· Pixel مفعّل</span>}
                       {lp.orderBump?.enabled && <span>· عرض مكمّل</span>}
                       {lp.postPurchaseUpsell?.enabled && <span>· عرض بعد الطلب</span>}

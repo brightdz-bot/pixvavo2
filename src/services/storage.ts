@@ -1455,6 +1455,7 @@ class StorageService {
     paymentReference?: string;
     paymentReceiptUrl?: string;
     antiBot?: { honeypot?: string; fillTimeMs?: number };
+    skipValidation?: { name?: boolean; phone?: boolean };
   }): Promise<{ success: boolean; error?: string; order?: Order }> {
     // Reject obvious bot traps immediately before any network/DB calls
     if (params.antiBot?.honeypot && params.antiBot.honeypot.trim().length > 0) {
@@ -1464,19 +1465,26 @@ class StorageService {
       };
     }
 
-    const nameCheck = validateCustomerName(params.customerName);
-    if (!nameCheck.valid) {
-      return { success: false, error: nameCheck.error || 'يرجى إدخال الاسم الكامل بشكل صحيح' };
+    let cleanCustomerName = (params.customerName || '').trim() || 'زبون سريع';
+    if (!params.skipValidation?.name) {
+      const nameCheck = validateCustomerName(params.customerName);
+      if (!nameCheck.valid) {
+        return { success: false, error: nameCheck.error || 'يرجى إدخال الاسم الكامل بشكل صحيح' };
+      }
+      cleanCustomerName = nameCheck.cleaned;
     }
-    const phoneCheck = validateAlgerianPhone(params.customerPhone);
-    if (!phoneCheck.valid) {
-      return {
-        success: false,
-        error: phoneCheck.error || 'يرجى إدخال رقم هاتف جزائري حقيقي (10 أرقام يبدأ بـ 05 أو 06 أو 07)'
-      };
+
+    let cleanCustomerPhone = (params.customerPhone || '').trim() || 'غير مطلوب';
+    if (!params.skipValidation?.phone) {
+      const phoneCheck = validateAlgerianPhone(params.customerPhone);
+      if (!phoneCheck.valid) {
+        return {
+          success: false,
+          error: phoneCheck.error || 'يرجى إدخال رقم هاتف جزائري حقيقي (10 أرقام يبدأ بـ 05 أو 06 أو 07)'
+        };
+      }
+      cleanCustomerPhone = phoneCheck.normalized;
     }
-    const cleanCustomerName = nameCheck.cleaned;
-    const cleanCustomerPhone = phoneCheck.normalized;
 
     const deliveryType: DeliveryType = params.deliveryType === 'stop' ? 'stop' : 'home';
     const noteParts = [
@@ -1492,7 +1500,7 @@ class StorageService {
     const mergedNotes = noteParts.length > 0 ? noteParts.join(' | ').slice(0, 480) : undefined;
 
     // Anti-Fraud COD Check (Local config + Server Endpoint)
-    const canonicalPhone = normalizePhoneCanonical(cleanCustomerPhone);
+    const canonicalPhone = params.skipValidation?.phone ? '' : normalizePhoneCanonical(cleanCustomerPhone);
     const localCfg = this.getLocalApiConfigsMap()[params.storeId];
     if (localCfg && localCfg.antiFraudEnabled !== false && canonicalPhone.length >= 9) {
       const blocked = (localCfg.blacklistedPhones || []).some(
@@ -1522,36 +1530,38 @@ class StorageService {
       }
     }
 
-    try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 2500);
-      const fraudRes = await fetch('/api/orders/fraud-check', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          storeId: params.storeId,
-          phone: cleanCustomerPhone,
-          customerName: cleanCustomerName,
-          honeypot: params.antiBot?.honeypot || '',
-          fillTimeMs: params.antiBot?.fillTimeMs,
-          record: true
-        }),
-        signal: ctrl.signal
-      });
-      clearTimeout(t);
-      if (fraudRes.ok) {
-        const fraudJson = await fraudRes.json();
-        if (fraudJson && fraudJson.allowed === false) {
-          return {
-            success: false,
-            error:
-              fraudJson.message ||
-              'عذراً، تعذر تسجيل الطلب لهذا الرقم حالياً. يرجى التواصل مع خدمة الزبائن.'
-          };
+    if (!params.skipValidation?.phone) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2500);
+        const fraudRes = await fetch('/api/orders/fraud-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            storeId: params.storeId,
+            phone: cleanCustomerPhone,
+            customerName: cleanCustomerName,
+            honeypot: params.antiBot?.honeypot || '',
+            fillTimeMs: params.antiBot?.fillTimeMs,
+            record: true
+          }),
+          signal: ctrl.signal
+        });
+        clearTimeout(t);
+        if (fraudRes.ok) {
+          const fraudJson = await fraudRes.json();
+          if (fraudJson && fraudJson.allowed === false) {
+            return {
+              success: false,
+              error:
+                fraudJson.message ||
+                'عذراً، تعذر تسجيل الطلب لهذا الرقم حالياً. يرجى التواصل مع خدمة الزبائن.'
+            };
+          }
         }
+      } catch {
+        // Non-fatal if server endpoint unreachable
       }
-    } catch {
-      // Non-fatal if server endpoint unreachable
     }
 
     if (this.useSupabase() && supabase && isUuid(params.storeId)) {

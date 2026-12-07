@@ -116,9 +116,80 @@ export interface LandingPageOffer {
   isDefault?: boolean;
 }
 
+export type LandingPageLayoutStyle =
+  | 'classic'
+  | 'editorial_luxury'
+  | 'direct_split'
+  | 'visual_story';
+
+export type LandingPageSectionKey =
+  | 'announcementBar'
+  | 'header'
+  | 'badge'
+  | 'heroRating'
+  | 'urgencyBar'
+  | 'galleryThumbnails'
+  | 'offersSection'
+  | 'heroCta'
+  | 'reviewsSection'
+  | 'orderTracker'
+  | 'orderForm'
+  | 'faqSection'
+  | 'detailImagesSection'
+  | 'footer'
+  | 'stickyOrderBar';
+
+export type LandingPageSectionVisibility = Partial<Record<LandingPageSectionKey, boolean>>;
+
+export type LandingPageOrderFieldKey =
+  | 'fullName'
+  | 'phone'
+  | 'wilaya'
+  | 'commune'
+  | 'deliveryType';
+
+export type LandingPageDeliveryMode = 'both' | 'home_only' | 'stop_only';
+
+export interface LandingPageOrderFormConfig {
+  fields?: Partial<Record<LandingPageOrderFieldKey, boolean>>;
+  fieldOrder?: LandingPageOrderFieldKey[];
+  deliveryMode?: LandingPageDeliveryMode;
+}
+
+export type LandingPageHeroBlockKey =
+  | 'rating'
+  | 'urgency'
+  | 'title'
+  | 'description'
+  | 'offers'
+  | 'cta';
+
+export type LandingPageBandKey =
+  | 'hero'
+  | 'reviews'
+  | 'order'
+  | 'detailImages';
+
+export type LandingPageTextAlign = 'right' | 'center' | 'left';
+
+export type LandingPageTextAlignKey =
+  | 'announcement'
+  | 'heroTitle'
+  | 'heroDescription'
+  | 'heroMeta'
+  | 'orderFormHeader'
+  | 'reviewsHeader'
+  | 'faqHeader'
+  | 'footer';
+
+export type LandingPageTextAlignments = Partial<
+  Record<LandingPageTextAlignKey, LandingPageTextAlign>
+>;
+
 export interface LandingPageTheme {
   presetId: string;
   name: string;
+  layoutStyle?: LandingPageLayoutStyle;
   primaryColor: string;
   primaryHoverColor: string;
   bgColor: string;
@@ -199,6 +270,11 @@ export interface LandingPageIntegrations {
     variantSlug?: string;
     splitToB?: number;
   };
+  sectionVisibility?: LandingPageSectionVisibility;
+  orderFormConfig?: LandingPageOrderFormConfig;
+  heroElementOrder?: LandingPageHeroBlockKey[];
+  pageSectionOrder?: LandingPageBandKey[];
+  textAlignments?: LandingPageTextAlignments;
 }
 
 export interface LandingPage {
