@@ -924,8 +924,23 @@ class StorageService {
     }
   >();
 
+  private publishedCatalogCache = new Map<
+    string,
+    { expiresAt: number; promise: Promise<LandingPage[]> }
+  >();
+
+  private publishedSlugPageCache = new Map<
+    string,
+    { expiresAt: number; promise: Promise<LandingPage | undefined> }
+  >();
+
   invalidateStoreResolveCache(): void {
     this.storeResolveCache.clear();
+  }
+
+  invalidatePublishedPagesCache(): void {
+    this.publishedCatalogCache.clear();
+    this.publishedSlugPageCache.clear();
   }
 
   async resolveStoreForRequest(options?: {
@@ -942,7 +957,11 @@ class StorageService {
       (typeof window !== 'undefined' ? window.location.hostname : '');
     const bareHost = normalizeDomainHost(host);
     const querySub = extractStoreSubdomainFromLocation() || '';
-    const cacheKey = `${this.useSupabase() ? 'sb' : 'loc'}::${bareHost}::${querySub}::${options?.subdomainHint || ''}`;
+    const rawHint = (options?.subdomainHint || '').trim().toLowerCase();
+    // Ignore default placeholder 'bright-dz' so AuthProvider and PublicStorefront hit the same cache
+    // and never fire a wasted getStoreBySubdomain('bright-dz') DB round-trip before primary fallback.
+    const effectiveHint = rawHint && rawHint !== 'bright-dz' ? rawHint : '';
+    const cacheKey = `${this.useSupabase() ? 'sb' : 'loc'}::${bareHost}::${querySub}::${effectiveHint}`;
     const now = Date.now();
     const cached = this.storeResolveCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -974,9 +993,9 @@ class StorageService {
         }
       }
 
-      // 3. Explicit subdomain hint (e.g. merchant previewing their own store)
-      if (options?.subdomainHint) {
-        const byHint = await this.getStoreBySubdomain(options.subdomainHint);
+      // 3. Explicit non-default subdomain hint (e.g. merchant previewing their own store)
+      if (effectiveHint) {
+        const byHint = await this.getStoreBySubdomain(effectiveHint);
         if (byHint) {
           return { store: byHint, matchedBy: 'subdomain' as const };
         }
@@ -989,7 +1008,7 @@ class StorageService {
     })();
 
     this.storeResolveCache.set(cacheKey, {
-      expiresAt: now + 20_000,
+      expiresAt: now + 60_000,
       promise: work
     });
 
@@ -1167,20 +1186,34 @@ class StorageService {
   async getPublishedCatalogPages(storeId?: string): Promise<LandingPage[]> {
     if (this.useSupabase() && supabase) {
       if (storeId && !isUuid(storeId)) return [];
-      const catalogCols =
-        'id,store_id,slug,title,highlight_title,description,category,stock,badge_text,main_image,offers,is_published,created_at,updated_at';
-      let query = supabase
-        .from('landing_pages')
-        .select(catalogCols)
-        .eq('is_published', true);
-      if (storeId) query = query.eq('store_id', storeId);
-      const { data, error } = await query.order('created_at', { ascending: false });
-      if (error) {
-        // Safe fallback to full query if schema differs
-        const all = await this.getLandingPages(storeId);
-        return all.filter(p => p.isPublished);
+      const cacheKey = `sb::${storeId || 'all'}`;
+      const now = Date.now();
+      const cached = this.publishedCatalogCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        return cached.promise;
       }
-      return (data || []).map(mapDbLandingPage);
+
+      const work = (async () => {
+        const catalogCols =
+          'id,store_id,slug,title,highlight_title,description,category,stock,badge_text,main_image,offers,is_published,created_at,updated_at';
+        let query = supabase
+          .from('landing_pages')
+          .select(catalogCols)
+          .eq('is_published', true);
+        if (storeId) query = query.eq('store_id', storeId);
+        const { data, error } = await query.order('created_at', { ascending: false });
+        if (error) {
+          const all = await this.getLandingPages(storeId);
+          return all.filter(p => p.isPublished);
+        }
+        return (data || []).map(mapDbLandingPage);
+      })();
+
+      this.publishedCatalogCache.set(cacheKey, { expiresAt: now + 30_000, promise: work });
+      work.catch(() => {
+        this.publishedCatalogCache.delete(cacheKey);
+      });
+      return work;
     }
     return this.getLocalLandingPages(storeId).filter(p => p.isPublished);
   }
@@ -1197,15 +1230,32 @@ class StorageService {
     if (!clean) return undefined;
     if (this.useSupabase() && supabase) {
       if (!isUuid(storeId)) return undefined;
-      const { data, error } = await supabase
-        .from('landing_pages')
-        .select('*')
-        .eq('store_id', storeId)
-        .eq('is_published', true)
-        .ilike('slug', clean)
-        .maybeSingle();
-      if (error || !data) return undefined;
-      return mapDbLandingPage(data);
+      const cacheKey = `sb::${storeId}::${clean}`;
+      const now = Date.now();
+      const cached = this.publishedSlugPageCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        return cached.promise;
+      }
+
+      const work = (async () => {
+        const { data, error } = await supabase
+          .from('landing_pages')
+          .select('*')
+          .eq('store_id', storeId)
+          .eq('is_published', true)
+          .ilike('slug', clean)
+          .maybeSingle();
+        if (error || !data) return undefined;
+        return mapDbLandingPage(data);
+      })();
+
+      this.publishedSlugPageCache.set(cacheKey, { expiresAt: now + 45_000, promise: work });
+      work.then(res => {
+        if (!res) this.publishedSlugPageCache.delete(cacheKey);
+      }).catch(() => {
+        this.publishedSlugPageCache.delete(cacheKey);
+      });
+      return work;
     }
     return this.getLocalLandingPages(storeId).find(
       p => p.isPublished && p.slug.toLowerCase() === clean
@@ -1227,6 +1277,7 @@ class StorageService {
   }
 
   async saveLandingPage(page: LandingPage): Promise<{ success: boolean; error?: string; page?: LandingPage }> {
+    this.invalidatePublishedPagesCache();
     const cleanSlug = page.slug
       .trim()
       .toLowerCase()
@@ -1328,6 +1379,7 @@ class StorageService {
   }
 
   async deleteLandingPage(id: string): Promise<{ success: boolean; error?: string }> {
+    this.invalidatePublishedPagesCache();
     if (this.useSupabase() && supabase && isUuid(id)) {
       const { error } = await supabase.from('landing_pages').delete().eq('id', id);
       if (error) return { success: false, error: error.message };

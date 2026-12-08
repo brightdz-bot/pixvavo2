@@ -150,7 +150,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           } else {
             // Public storefront / owner routes: render immediately without waiting for merchant auth;
-            // resolve store (deduplicated with PublicStorefront) and hydrate session in background.
+            // resolve store (deduplicated with PublicStorefront) and only hydrate Supabase session
+            // if a persisted auth token exists in localStorage (avoids wasted auth round-trip for shoppers).
             setIsLoading(false);
             storage
               .resolveStoreForRequest()
@@ -161,18 +162,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
               })
               .catch(() => {});
-            supabase.auth
-              .getSession()
-              .then(({ data: { session } }) => {
-                if (!mounted) return;
-                if (session?.user) {
-                  void loadSupabaseUserData(session.user.id, session.user.email || '');
-                } else {
-                  setCurrentUser(null);
-                  setActiveRole('visitor');
+
+            let hasStoredSupabaseSession = false;
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i) || '';
+                if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
+                  hasStoredSupabaseSession = true;
+                  break;
                 }
-              })
-              .catch(() => {});
+              }
+            } catch {
+              hasStoredSupabaseSession = false;
+            }
+
+            if (hasStoredSupabaseSession) {
+              supabase.auth
+                .getSession()
+                .then(({ data: { session } }) => {
+                  if (!mounted) return;
+                  if (session?.user) {
+                    void loadSupabaseUserData(session.user.id, session.user.email || '');
+                  } else {
+                    setCurrentUser(null);
+                    setActiveRole('visitor');
+                  }
+                })
+                .catch(() => {});
+            } else if (mounted) {
+              setCurrentUser(null);
+              setActiveRole('visitor');
+            }
           }
         } catch (err) {
           console.error('Supabase init error:', err);

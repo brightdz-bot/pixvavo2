@@ -63,7 +63,87 @@ type CatalogSort = 'featured' | 'newest' | 'price_asc' | 'price_desc' | 'discoun
 
 interface Props {
   subdomain: string;
+  initialStore?: Store | null;
   initialSlug?: string | null;
+}
+
+interface StorefrontSnapshotCache {
+  savedAt: number;
+  store: Store;
+  pages: LandingPage[];
+  storefrontStyle?: StorefrontStyle;
+  faviconUrl?: string;
+  socialLinks?: { instagram: string; tiktok: string; facebook: string };
+}
+
+const SNAPSHOT_TTL_MS = 15 * 60 * 1000;
+
+function getStorefrontSnapshotKey(subdomainHint: string): string {
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'local';
+  const normSub = subdomainHint && subdomainHint !== 'bright-dz' ? subdomainHint : 'primary';
+  return `brightdz_sf_snap_v1::${host}::${normSub}`;
+}
+
+function readStorefrontSnapshot(subdomainHint: string): StorefrontSnapshotCache | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw =
+      localStorage.getItem(getStorefrontSnapshotKey(subdomainHint)) ||
+      (subdomainHint !== 'bright-dz'
+        ? localStorage.getItem(getStorefrontSnapshotKey('primary'))
+        : null);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StorefrontSnapshotCache;
+    if (!parsed?.store?.id || !Array.isArray(parsed.pages)) return null;
+    if (Date.now() - Number(parsed.savedAt || 0) > SNAPSHOT_TTL_MS) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorefrontSnapshot(
+  subdomainHint: string,
+  payload: Omit<StorefrontSnapshotCache, 'savedAt'>
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    // Strip oversized inline data URLs so snapshot stays compact and JSON.parse stays < 2ms
+    const slimPages = payload.pages.slice(0, 24).map(p => ({
+      ...p,
+      mainImage:
+        p.mainImage && p.mainImage.startsWith('data:') && p.mainImage.length > 90_000
+          ? ''
+          : p.mainImage,
+      galleryImages: [],
+      detailImages: [],
+      reviews: [],
+      faqs: []
+    }));
+    const slimStore: Store = {
+      ...payload.store,
+      logoUrl:
+        payload.store.logoUrl &&
+        payload.store.logoUrl.startsWith('data:') &&
+        payload.store.logoUrl.length > 50_000
+          ? ''
+          : payload.store.logoUrl
+    };
+    const serialized = JSON.stringify({
+      savedAt: Date.now(),
+      store: slimStore,
+      pages: slimPages,
+      storefrontStyle: payload.storefrontStyle,
+      faviconUrl: payload.faviconUrl,
+      socialLinks: payload.socialLinks
+    });
+    if (serialized.length < 450_000) {
+      localStorage.setItem(getStorefrontSnapshotKey(subdomainHint), serialized);
+      localStorage.setItem(getStorefrontSnapshotKey('primary'), serialized);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 const safeExternalUrl = (raw?: string): string => {
@@ -97,27 +177,39 @@ const getDiscountPercent = (lp: LandingPage): number => {
 
 export const PublicStorefront: React.FC<Props> = ({
   subdomain,
+  initialStore,
   initialSlug
 }) => {
   const { isSupabaseMode } = useAuth();
-  const [store, setStore] = useState<Store | null>(null);
-  const [pages, setPages] = useState<LandingPage[]>([]);
+  const initialSnapRef = useRef<StorefrontSnapshotCache | null>(
+    !initialSlug ? readStorefrontSnapshot(subdomain) : null
+  );
+  const initialSnap = initialSnapRef.current;
+
+  const [store, setStore] = useState<Store | null>(() => initialStore || initialSnap?.store || null);
+  const [pages, setPages] = useState<LandingPage[]>(() => initialSnap?.pages || []);
   const [activePageSlug, setActivePageSlug] = useState<string | null>(initialSlug || null);
   const [activeFullPage, setActiveFullPage] = useState<LandingPage | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(
+    () => !(initialSnap?.store && initialSnap.pages.length > 0 && !initialSlug)
+  );
   const [isLoadingLandingPage, setIsLoadingLandingPage] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
 
   const fullPagesBySlugRef = useRef<Record<string, LandingPage>>({});
-  const catalogLoadedStoreIdRef = useRef<string | null>(null);
+  const catalogLoadedStoreIdRef = useRef<string | null>(initialSnap?.store?.id || null);
+  const loadedStoreRef = useRef<Store | null>(initialStore || initialSnap?.store || null);
 
   // Storefront style preset & social links
-  const [storefrontStyle, setStorefrontStyle] = useState<StorefrontStyle>('editorial');
+  const [storefrontStyle, setStorefrontStyle] = useState<StorefrontStyle>(
+    () => initialSnap?.storefrontStyle || 'editorial'
+  );
   const [socialLinks, setSocialLinks] = useState<{
     instagram: string;
     tiktok: string;
     facebook: string;
-  }>({ instagram: '', tiktok: '', facebook: '' });
+  }>(() => initialSnap?.socialLinks || { instagram: '', tiktok: '', facebook: '' });
 
   // Bilingual AR / FR Storefront Locale
   const [locale, setLocale] = useState<StorefrontLocale>(() => getSavedStorefrontLocale());
@@ -152,7 +244,7 @@ export const PublicStorefront: React.FC<Props> = ({
   const [trackError, setTrackError] = useState<string | null>(null);
   const [isTrackingLoading, setIsTrackingLoading] = useState(false);
 
-  const [faviconUrl, setFaviconUrl] = useState('');
+  const [faviconUrl, setFaviconUrl] = useState(() => initialSnap?.faviconUrl || '');
   const [logoImgError, setLogoImgError] = useState(false);
   const [storeSuspended, setStoreSuspended] = useState(false);
   const [suspendedReason, setSuspendedReason] = useState('');
@@ -347,12 +439,29 @@ export const PublicStorefront: React.FC<Props> = ({
   useEffect(() => {
     captureMetaAttributionCookies();
     let mounted = true;
-    fullPagesBySlugRef.current = {};
-    catalogLoadedStoreIdRef.current = null;
-    setActiveFullPage(null);
+    const normSub = (subdomain || '').trim().toLowerCase();
+    const alreadyLoadedSameStore =
+      Boolean(loadedStoreRef.current?.id) &&
+      (normSub === 'bright-dz' ||
+        loadedStoreRef.current?.subdomain?.toLowerCase() === normSub) &&
+      catalogLoadedStoreIdRef.current === loadedStoreRef.current?.id &&
+      !initialSlug &&
+      pages.length > 0 &&
+      !isLoading;
+
+    // Avoid redundant full reload & spinner flash when AuthProvider resolves the exact same store
+    if (alreadyLoadedSameStore) {
+      return () => {
+        mounted = false;
+      };
+    }
+
+    const hasInstantPreview = Boolean(store && pages.length > 0 && !initialSlug);
 
     async function load() {
-      setIsLoading(true);
+      if (!hasInstantPreview) {
+        setIsLoading(true);
+      }
       setLoadError(null);
       try {
         const resolved = await storage.resolveStoreForRequest({
@@ -360,7 +469,7 @@ export const PublicStorefront: React.FC<Props> = ({
           subdomainHint: subdomain
         });
         if (resolved.error) {
-          if (mounted) {
+          if (mounted && !hasInstantPreview) {
             setLoadError(
               'تعذر الاتصال بقاعدة البيانات أو الجداول غير محدثة. تأكد من تنفيذ ملف السكيمة/الترحيل في Supabase SQL Editor.'
             );
@@ -373,20 +482,25 @@ export const PublicStorefront: React.FC<Props> = ({
           setStore(null);
           return;
         }
+        loadedStoreRef.current = s;
         setStore(s);
         setStoreSuspended(s.status === 'suspended');
         setSuspendedReason(s.suspendedReason || '');
         setLogoImgError(false);
 
         const localCfg = storage.getLocalStoreApiConfig(s.id);
+        let resolvedStyle: StorefrontStyle =
+          (localCfg?.storefrontStyle as StorefrontStyle) || storefrontStyle;
+        let resolvedFavicon = localCfg?.faviconUrl || faviconUrl;
+        let resolvedSocial = {
+          instagram: localCfg?.instagramUrl || socialLinks.instagram,
+          tiktok: localCfg?.tiktokUrl || socialLinks.tiktok,
+          facebook: localCfg?.facebookUrl || socialLinks.facebook
+        };
         if (mounted && localCfg) {
           if (localCfg.faviconUrl) setFaviconUrl(localCfg.faviconUrl);
           if (localCfg.storefrontStyle) setStorefrontStyle(localCfg.storefrontStyle);
-          setSocialLinks({
-            instagram: localCfg.instagramUrl || '',
-            tiktok: localCfg.tiktokUrl || '',
-            facebook: localCfg.facebookUrl || ''
-          });
+          setSocialLinks(resolvedSocial);
         }
 
         const initialPixel = s.defaultPixelId?.trim() || localCfg?.metaPixelId?.trim() || '';
@@ -394,7 +508,10 @@ export const PublicStorefront: React.FC<Props> = ({
           trackMetaPixelStorefrontVisit(initialPixel);
         }
 
-        fetch(`/api/store/public-settings?storeId=${encodeURIComponent(s.id)}`)
+        // Fetch public store settings in parallel (non-blocking)
+        const settingsPromise = fetch(
+          `/api/store/public-settings?storeId=${encodeURIComponent(s.id)}`
+        )
           .then(r => (r.ok ? r.json() : null))
           .then(data => {
             if (!mounted || !data?.ok) return;
@@ -402,21 +519,26 @@ export const PublicStorefront: React.FC<Props> = ({
               setStoreSuspended(data.storeSuspended || s.status === 'suspended');
               setSuspendedReason(data.suspendedReason || s.suspendedReason || '');
             }
-            if (data.faviconUrl) setFaviconUrl(data.faviconUrl);
+            if (data.faviconUrl) {
+              resolvedFavicon = data.faviconUrl;
+              setFaviconUrl(data.faviconUrl);
+            }
             if (
               data.storefrontStyle === 'editorial' ||
               data.storefrontStyle === 'minimal' ||
               data.storefrontStyle === 'bold' ||
               data.storefrontStyle === 'noir'
             ) {
+              resolvedStyle = data.storefrontStyle;
               setStorefrontStyle(data.storefrontStyle);
             }
             if (data.instagramUrl || data.tiktokUrl || data.facebookUrl) {
-              setSocialLinks(prev => ({
-                instagram: data.instagramUrl || prev.instagram,
-                tiktok: data.tiktokUrl || prev.tiktok,
-                facebook: data.facebookUrl || prev.facebook
-              }));
+              resolvedSocial = {
+                instagram: data.instagramUrl || resolvedSocial.instagram,
+                tiktok: data.tiktokUrl || resolvedSocial.tiktok,
+                facebook: data.facebookUrl || resolvedSocial.facebook
+              };
+              setSocialLinks(resolvedSocial);
             }
             if (!initialPixel && data.metaPixelId && !initialSlug) {
               trackMetaPixelStorefrontVisit(data.metaPixelId);
@@ -443,10 +565,19 @@ export const PublicStorefront: React.FC<Props> = ({
           catalogLoadedStoreIdRef.current = s.id;
           setPages(catalogPages);
           setHeroIdx(0);
+          void settingsPromise.finally(() => {
+            writeStorefrontSnapshot(s.subdomain || subdomain, {
+              store: s,
+              pages: catalogPages,
+              storefrontStyle: resolvedStyle,
+              faviconUrl: resolvedFavicon,
+              socialLinks: resolvedSocial
+            });
+          });
         }
       } catch (err) {
         console.error('Failed to load storefront:', err);
-        if (mounted) {
+        if (mounted && !hasInstantPreview) {
           setLoadError('تعذر تحميل واجهة المتجر. تحقق من الاتصال ومن تنفيذ الترحيل في Supabase وأعد المحاولة.');
         }
       } finally {
@@ -565,8 +696,21 @@ export const PublicStorefront: React.FC<Props> = ({
     });
   }, [store, faviconUrl, activePageSlug, activeFullPage, pages]);
 
-  const prefetchLandingChunk = () => {
+  const prefetchLandingChunk = (slug?: string) => {
     void import('./LandingPageView');
+    if (slug && store?.id) {
+      const norm = normalizeSlug(slug);
+      if (norm && !fullPagesBySlugRef.current[norm]) {
+        storage
+          .getPublishedLandingPageBySlug(store.id, norm)
+          .then(full => {
+            if (full) {
+              fullPagesBySlugRef.current[norm] = full;
+            }
+          })
+          .catch(() => {});
+      }
+    }
   };
 
   const openLandingPage = (slug: string) => {
@@ -706,10 +850,42 @@ export const PublicStorefront: React.FC<Props> = ({
 
   if (isLoading || isLoadingLandingPage) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--sf-ink)] text-[color:var(--sf-ivory)] sf-dark sf-storefront">
-        <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-[color:var(--sf-gold)] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-sm font-semibold">جارٍ تحميل المتجر...</p>
+      <div
+        dir={isLtr ? 'ltr' : 'rtl'}
+        className="min-h-screen w-full bg-[var(--sf-ink)] text-[color:var(--sf-ivory)] sf-dark sf-storefront flex flex-col"
+      >
+        {/* Lightweight Skeleton Header */}
+        <div className="h-8 bg-[var(--sf-panel-2)] border-b border-[color:var(--sf-line)]" />
+        <div className="h-16 border-b border-[color:var(--sf-line)] px-4 sm:px-6 lg:px-8 max-w-7xl w-full mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-[var(--sf-panel-2)] animate-pulse" />
+            <div className="w-28 h-5 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-16 h-8 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+            <div className="w-20 h-8 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+          </div>
+        </div>
+        {/* Lightweight Skeleton Hero + Catalog Grid */}
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10 flex-1">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-6 space-y-4">
+              <div className="w-32 h-3 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+              <div className="w-3/4 h-10 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+              <div className="w-full h-4 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+              <div className="w-40 h-11 rounded bg-[var(--sf-panel-2)] animate-pulse pt-2" />
+            </div>
+            <div className="lg:col-span-6 aspect-[4/3] rounded-xl bg-[var(--sf-panel)] border border-[color:var(--sf-line)] animate-pulse" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
+            {[0, 1, 2].map(idx => (
+              <div key={idx} className="space-y-3">
+                <div className="aspect-[4/5] rounded-xl bg-[var(--sf-panel)] border border-[color:var(--sf-line)] animate-pulse" />
+                <div className="w-2/3 h-4 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+                <div className="w-1/3 h-4 rounded bg-[var(--sf-panel-2)] animate-pulse" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -825,7 +1001,7 @@ export const PublicStorefront: React.FC<Props> = ({
       </div>
 
       {/* Clean 3-Zone Sticky Storefront Header */}
-      <header className="sticky top-0 z-30 bg-[var(--sf-ink)]/92 backdrop-blur-md border-b border-[color:var(--sf-line)]">
+      <header className="sticky top-0 z-30 bg-[var(--sf-ink)]/95 border-b border-[color:var(--sf-line)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           {/* Zone 1: Brand Mark + Wordmark */}
           <button
@@ -1042,7 +1218,7 @@ export const PublicStorefront: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => openLandingPage(heroPage.slug)}
-                    onMouseEnter={prefetchLandingChunk}
+                    onMouseEnter={() => prefetchLandingChunk(heroPage.slug)}
                     className="px-7 py-3.5 text-sm font-bold flex items-center gap-2.5 cursor-pointer transition-all hover:opacity-95 active:scale-[0.98]"
                     style={{
                       backgroundColor: 'var(--sf-gold)',
@@ -1107,7 +1283,7 @@ export const PublicStorefront: React.FC<Props> = ({
               <div className="lg:col-span-6 order-1 lg:order-2">
                 <div
                   onClick={() => openLandingPage(heroPage.slug)}
-                  onMouseEnter={prefetchLandingChunk}
+                  onMouseEnter={() => prefetchLandingChunk(heroPage.slug)}
                   className="group relative aspect-[4/3] sm:aspect-[5/4] overflow-hidden bg-[var(--sf-panel)] border border-[color:var(--sf-line)] cursor-pointer"
                   style={{ borderRadius: 'var(--sf-radius-card)' }}
                 >
@@ -1136,7 +1312,7 @@ export const PublicStorefront: React.FC<Props> = ({
                     type="button"
                     onClick={e => openQuickView(heroPage, e)}
                     aria-label={tr.quickView}
-                    className="absolute bottom-4 left-4 px-3.5 py-2 bg-[var(--sf-ink)]/85 backdrop-blur-md border border-[color:var(--sf-line-strong)] text-[color:var(--sf-ivory)] hover:border-[color:var(--sf-gold)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="absolute bottom-4 left-4 px-3.5 py-2 bg-[var(--sf-ink)]/92 border border-[color:var(--sf-line-strong)] text-[color:var(--sf-ivory)] hover:border-[color:var(--sf-gold)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                     style={{ borderRadius: 'var(--sf-radius-btn)' }}
                   >
                     <Eye className="w-3.5 h-3.5" style={{ color: 'var(--sf-gold)' }} />
@@ -1304,9 +1480,13 @@ export const PublicStorefront: React.FC<Props> = ({
                 <article
                   key={lp.id}
                   onClick={() => openLandingPage(lp.slug)}
-                  onMouseEnter={prefetchLandingChunk}
-                  onFocus={prefetchLandingChunk}
-                  className="group cursor-pointer flex flex-col"
+                  onMouseEnter={() => {
+                    setHoveredCardId(lp.id);
+                    prefetchLandingChunk(lp.slug);
+                  }}
+                  onMouseLeave={() => setHoveredCardId(curr => (curr === lp.id ? null : curr))}
+                  onFocus={() => prefetchLandingChunk(lp.slug)}
+                  className={`group cursor-pointer flex flex-col ${idx >= 3 ? 'sf-card-cv' : ''}`}
                 >
                   {/* 4:5 Architectural Product Image Frame */}
                   <div
@@ -1340,16 +1520,19 @@ export const PublicStorefront: React.FC<Props> = ({
                             </div>
                           }
                           className={`w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04] ${
-                            secondaryImage ? 'group-hover:opacity-0 transition-opacity' : ''
+                            secondaryImage && hoveredCardId === lp.id
+                              ? 'md:group-hover:opacity-0 transition-opacity'
+                              : ''
                           }`}
                         />
-                        {secondaryImage && (
+                        {secondaryImage && hoveredCardId === lp.id && (
                           <img
                             src={secondaryImage}
                             alt=""
                             loading="lazy"
+                            decoding="async"
                             aria-hidden="true"
-                            className="absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.04] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] pointer-events-none"
+                            className="hidden md:block absolute inset-0 w-full h-full object-cover opacity-0 group-hover:opacity-100 group-hover:scale-[1.04] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] pointer-events-none"
                           />
                         )}
                       </>
@@ -1364,7 +1547,7 @@ export const PublicStorefront: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={e => openQuickView(lp, e)}
-                        className="flex-1 py-2.5 px-3 bg-[var(--sf-ink)]/90 backdrop-blur-md border border-[color:var(--sf-line-strong)] hover:border-[color:var(--sf-gold)] text-[color:var(--sf-ivory)] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="flex-1 py-2.5 px-3 bg-[var(--sf-ink)]/95 border border-[color:var(--sf-line-strong)] hover:border-[color:var(--sf-gold)] text-[color:var(--sf-ivory)] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         style={{ borderRadius: 'var(--sf-radius-btn)' }}
                       >
                         <Eye className="w-3.5 h-3.5" />

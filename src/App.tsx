@@ -17,9 +17,9 @@ const RoleSwitcherBanner = React.lazy(() =>
 const MerchantDashboard = React.lazy(() =>
   import('./components/merchant/MerchantDashboard').then(m => ({ default: m.MerchantDashboard }))
 );
-const PublicStorefront = React.lazy(() =>
-  import('./components/storefront/PublicStorefront').then(m => ({ default: m.PublicStorefront }))
-);
+const loadPublicStorefront = () =>
+  import('./components/storefront/PublicStorefront').then(m => ({ default: m.PublicStorefront }));
+const PublicStorefront = React.lazy(loadPublicStorefront);
 const PlatformOwnerDashboard = React.lazy(() =>
   import('./components/owner/PlatformOwnerDashboard').then(m => ({
     default: m.PlatformOwnerDashboard
@@ -108,6 +108,16 @@ function resolveInitialView(): 'merchant' | 'storefront' | 'owner' {
   if (isOwnerRouteFromUrl()) return 'owner';
   if (isAdminRouteFromUrl()) return 'merchant';
   return 'storefront';
+}
+
+// Kick off PublicStorefront chunk download immediately in parallel with React boot on storefront routes
+if (
+  typeof window !== 'undefined' &&
+  resolveInitialView() === 'storefront' &&
+  !extractOrderConfirmTokenFromUrl() &&
+  !extractReviewTokenFromUrl()
+) {
+  void loadPublicStorefront();
 }
 
 function AppContent() {
@@ -277,6 +287,7 @@ function AppContent() {
           ) : (
             <PublicStorefront
               subdomain={currentStore?.subdomain || currentSubdomain}
+              initialStore={currentStore}
               initialSlug={initialSlug}
             />
           )}
