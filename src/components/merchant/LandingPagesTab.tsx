@@ -775,6 +775,22 @@ export const LandingPagesTab: React.FC<Props> = ({
     setEditingPage({ ...editingPage, variants: next });
   };
 
+  const handleSetVariantOptionStock = (vIdx: number, option: string, stockRaw: string) => {
+    if (!editingPage) return;
+    const next = (editingPage.variants || []).map((v, i) => {
+      if (i !== vIdx) return v;
+      const map = { ...(v.optionStocks || {}) };
+      if (stockRaw.trim() === '') {
+        delete map[option];
+      } else {
+        const parsed = Math.max(0, Math.floor(Number(stockRaw) || 0));
+        map[option] = parsed;
+      }
+      return { ...v, optionStocks: map };
+    });
+    setEditingPage({ ...editingPage, variants: next });
+  };
+
   const handleAddSocialProofEntry = () => {
     if (!editingPage) return;
     const sp = editingPage.integrations.socialProof || {};
@@ -882,12 +898,21 @@ export const LandingPagesTab: React.FC<Props> = ({
             }
           }
         }
+        const cleanOptionStocks: Record<string, number> = {};
+        if (v.optionStocks) {
+          for (const [k, qty] of Object.entries(v.optionStocks)) {
+            if (optSet.has(k) && qty !== undefined && qty !== null && !Number.isNaN(Number(qty))) {
+              cleanOptionStocks[k] = Math.max(0, Math.floor(Number(qty)));
+            }
+          }
+        }
         return {
           ...v,
           name: v.name.trim(),
           options: cleanOpts,
           optionImages: Object.keys(cleanOptionImages).length > 0 ? cleanOptionImages : undefined,
-          optionColors: Object.keys(cleanOptionColors).length > 0 ? cleanOptionColors : undefined
+          optionColors: Object.keys(cleanOptionColors).length > 0 ? cleanOptionColors : undefined,
+          optionStocks: Object.keys(cleanOptionStocks).length > 0 ? cleanOptionStocks : undefined
         };
       })
       .filter(v => v.name && v.options.length > 0);
@@ -2040,6 +2065,8 @@ export const LandingPagesTab: React.FC<Props> = ({
                             const mediaKey = `${v.id}::${opt}`;
                             const linkedImg = v.optionImages?.[opt];
                             const linkedColor = v.optionColors?.[opt];
+                            const linkedStock =
+                              v.optionStocks && opt in v.optionStocks ? v.optionStocks[opt] : undefined;
                             const isEditingMedia = editingVariantMediaKey === mediaKey;
                             return (
                               <div
@@ -2047,7 +2074,9 @@ export const LandingPagesTab: React.FC<Props> = ({
                                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border text-xs font-bold transition-colors ${
                                   isEditingMedia
                                     ? 'border-emerald-500 ring-2 ring-emerald-500/20'
-                                    : 'border-slate-200 dark:border-slate-700'
+                                    : linkedStock === 0
+                                      ? 'border-rose-300 dark:border-rose-800 bg-rose-50/40 dark:bg-rose-950/20'
+                                      : 'border-slate-200 dark:border-slate-700'
                                 }`}
                               >
                                 {linkedColor && (
@@ -2064,15 +2093,37 @@ export const LandingPagesTab: React.FC<Props> = ({
                                     className="w-4 h-4 rounded object-cover border border-slate-200 shrink-0"
                                   />
                                 )}
-                                <span>{opt}</span>
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setEditingVariantMediaKey(isEditingMedia ? null : mediaKey)
                                   }
-                                  title="ربط صورة أو لون بهذا الخيار"
+                                  className={`cursor-pointer ${linkedStock === 0 ? 'line-through text-rose-600 dark:text-rose-400' : ''}`}
+                                  title="تعديل المخزون أو الصورة واللون لهذا الخيار"
+                                >
+                                  {opt}
+                                </button>
+                                {linkedStock !== undefined && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-black tabular-nums ${
+                                      linkedStock === 0
+                                        ? 'bg-rose-600 text-white'
+                                        : linkedStock <= 3
+                                          ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                                          : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {linkedStock === 0 ? 'نفد' : `${linkedStock}`}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingVariantMediaKey(isEditingMedia ? null : mediaKey)
+                                  }
+                                  title="تحديد المخزون المستقل أو ربط صورة ولون"
                                   className={`p-0.5 rounded transition-colors cursor-pointer ${
-                                    linkedImg || linkedColor || isEditingMedia
+                                    linkedImg || linkedColor || linkedStock !== undefined || isEditingMedia
                                       ? 'text-emerald-600'
                                       : 'text-slate-400 hover:text-emerald-600'
                                   }`}
@@ -2232,6 +2283,43 @@ export const LandingPagesTab: React.FC<Props> = ({
                                     مسح
                                   </button>
                                 )}
+                              </div>
+
+                              {/* Independent Per-Option Stock */}
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <div className="space-y-0.5">
+                                  <span className="text-[10px] font-bold text-slate-700 dark:text-slate-200 block">
+                                    المخزون المستقل لخيار «{activeOpt}» (اختياري)
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 block">
+                                    يُخصم تلقائياً عند الطلب ويعود عند الإلغاء؛ القيمة 0 تمنع الزبون من اختياره
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    placeholder="غير مقيد"
+                                    value={
+                                      v.optionStocks && activeOpt in v.optionStocks
+                                        ? v.optionStocks[activeOpt]
+                                        : ''
+                                    }
+                                    onChange={e =>
+                                      handleSetVariantOptionStock(vIdx, activeOpt, e.target.value)
+                                    }
+                                    className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold tabular-nums text-center"
+                                  />
+                                  {v.optionStocks && activeOpt in v.optionStocks && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetVariantOptionStock(vIdx, activeOpt, '')}
+                                      className="text-[10px] font-bold text-slate-400 hover:text-rose-500 cursor-pointer"
+                                    >
+                                      إلغاء القيد
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );

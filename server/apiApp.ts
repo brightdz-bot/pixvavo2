@@ -29,6 +29,7 @@ import {
   mountWhatsAppRawWebhookRoute,
   sendCustomerConfirmationSms
 } from './orderConfirmation.ts';
+import { mountCustomerReviewRoutes } from './customerReviews.ts';
 import {
   createSecurityHeadersMiddleware,
   createStrictCorsMiddleware
@@ -1057,6 +1058,7 @@ export function createApiApp(): Express {
   mountWhatsAppRawWebhookRoute(app, confirmationDeps);
   app.use(express.json({ limit: '2mb' }));
   mountOrderConfirmationRoutes(app, confirmationDeps);
+  mountCustomerReviewRoutes(app);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, runtime: process.env.VERCEL ? 'vercel' : 'node' });

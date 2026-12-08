@@ -19,6 +19,12 @@ import {
   saveStorefrontLocale
 } from '../../utils/storefrontI18n';
 import {
+  getOptionStock,
+  getSelectedVariantsMaxStock,
+  isOptionOutOfStock,
+  pickDefaultVariantSelections
+} from '../../utils/variantStock';
+import {
   resolveLandingLayoutStyle,
   isLandingSectionVisible,
   resolveOrderFormConfig,
@@ -344,15 +350,12 @@ export const LandingPageView: React.FC<Props> = ({
   }, [lightboxOpen, lightboxZoom, allGallery.length, activeGalleryIndex]);
 
   const [selectedOfferId, setSelectedOfferId] = useState<string>(defaultOffer?.id || '');
-  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    (page.variants || []).forEach(v => {
-      if (v.options && v.options.length > 0) init[v.name] = v.options[0];
-    });
-    return init;
-  });
+  const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>(() =>
+    pickDefaultVariantSelections(page.variants)
+  );
 
   const handleSelectVariantOption = (variant: ProductVariant, opt: string) => {
+    if (isOptionOutOfStock(variant, opt)) return;
     setSelectedVariants(prev => ({ ...prev, [variant.name]: opt }));
     const linkedImg = variant.optionImages?.[opt];
     if (linkedImg) {
@@ -432,6 +435,7 @@ export const LandingPageView: React.FC<Props> = ({
 
   // Modals & Tracking Mode
   const [isTrackingMode, setIsTrackingMode] = useState(false);
+  const [reviewLightboxPhoto, setReviewLightboxPhoto] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchError, setSearchError] = useState<string | null>(null);
   const [isSearchingOrder, setIsSearchingOrder] = useState(false);
@@ -562,11 +566,7 @@ export const LandingPageView: React.FC<Props> = ({
     setImgError(false);
     const def = page.offers.find(o => o.isDefault) || page.offers[0];
     setSelectedOfferId(def?.id || '');
-    const initVars: Record<string, string> = {};
-    (page.variants || []).forEach(v => {
-      if (v.options && v.options.length > 0) initVars[v.name] = v.options[0];
-    });
-    setSelectedVariants(initVars);
+    setSelectedVariants(pickDefaultVariantSelections(page.variants));
     setAppliedPromo(null);
     setPromoInput('');
     setPromoError(null);
@@ -1133,6 +1133,17 @@ export const LandingPageView: React.FC<Props> = ({
 
     if (!selectedOffer) {
       setFormError('لا يوجد عرض متاح لهذه الصفحة حالياً');
+      return;
+    }
+
+    const variantStockCheck = getSelectedVariantsMaxStock(page.variants, selectedVariants);
+    const requestedQty = Math.max(1, selectedOffer.quantity || 1);
+    if (variantStockCheck.maxStock !== null && variantStockCheck.maxStock < requestedQty) {
+      setFormError(
+        variantStockCheck.maxStock <= 0
+          ? `عذراً، الخيار المحدد (${variantStockCheck.limitingLabel || ''}) نفد من المخزون. يرجى اختيار خيار آخر.`
+          : `عذراً، المتبقي من (${variantStockCheck.limitingLabel || ''}) هو ${variantStockCheck.maxStock} قطع فقط.`
+      );
       return;
     }
 
@@ -2319,7 +2330,7 @@ export const LandingPageView: React.FC<Props> = ({
     );
   };
 
-  // Reusable Product Variants Selector with Color Swatch & Linked Photo Switching
+  // Reusable Product Variants Selector with Color Swatch, Linked Photo Switching & Per-Option Stock
   const renderVariantSelectors = (compact = false) => {
     const vars = page.variants || [];
     if (vars.length === 0) return null;
@@ -2327,32 +2338,59 @@ export const LandingPageView: React.FC<Props> = ({
       <div className={compact ? 'space-y-2.5 pt-2' : 'space-y-3'}>
         {vars.map(v => {
           const activeOpt = selectedVariants[v.name] || v.options?.[0] || '';
+          const activeOptStock = getOptionStock(v, activeOpt);
           return (
             <div key={v.id} className="space-y-1.5">
-              <label className="block text-xs font-bold flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
-                <span>
-                  {v.name}:{' '}
-                  <span style={{ color: theme.primaryColor }}>{activeOpt}</span>
+              <label className="block text-xs font-bold flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
+                  <span>
+                    {v.name}:{' '}
+                    <span style={{ color: theme.primaryColor }}>{activeOpt}</span>
+                  </span>
                 </span>
+                {activeOptStock !== null && activeOptStock > 0 && activeOptStock <= 5 && (
+                  <span className="text-[10px] font-bold text-amber-600 tabular-nums">
+                    {tr.optionStockLeft(activeOptStock)}
+                  </span>
+                )}
               </label>
               <div className="flex flex-wrap gap-2">
                 {v.options.map(opt => {
                   const isPicked = activeOpt === opt;
                   const optImg = v.optionImages?.[opt];
                   const optColor = v.optionColors?.[opt];
+                  const optStock = getOptionStock(v, opt);
+                  const soldOut = optStock !== null && optStock <= 0;
                   return (
                     <button
                       key={opt}
                       type="button"
+                      disabled={soldOut}
                       onClick={() => handleSelectVariantOption(v, opt)}
                       className={`${
                         compact ? 'px-2.5 py-1.5 rounded-lg' : 'px-3 py-2 rounded-xl'
-                      } border-2 text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97]`}
+                      } border-2 text-xs font-bold transition-all inline-flex items-center gap-1.5 ${
+                        soldOut
+                          ? 'opacity-45 cursor-not-allowed line-through'
+                          : 'cursor-pointer active:scale-[0.97]'
+                      }`}
                       style={{
-                        borderColor: isPicked ? theme.primaryColor : theme.borderColor,
-                        backgroundColor: isPicked ? theme.softTintColor : theme.surfaceColor,
-                        color: isPicked ? theme.primaryColor : theme.textColor
+                        borderColor: soldOut
+                          ? theme.borderColor
+                          : isPicked
+                            ? theme.primaryColor
+                            : theme.borderColor,
+                        backgroundColor: soldOut
+                          ? theme.surfaceColor
+                          : isPicked
+                            ? theme.softTintColor
+                            : theme.surfaceColor,
+                        color: soldOut
+                          ? theme.textColor
+                          : isPicked
+                            ? theme.primaryColor
+                            : theme.textColor
                       }}
                     >
                       {optColor && (
@@ -2370,6 +2408,11 @@ export const LandingPageView: React.FC<Props> = ({
                         />
                       )}
                       <span>{opt}</span>
+                      {soldOut && (
+                        <span className="no-underline text-[9px] font-black text-rose-600 px-1 rounded bg-rose-50">
+                          {tr.soldOutShort}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -2550,7 +2593,21 @@ export const LandingPageView: React.FC<Props> = ({
                       {rev.author.slice(0, 1)}
                     </div>
                     <div>
-                      <div className="font-bold text-xs">{rev.author}</div>
+                      <div className="font-bold text-xs flex items-center gap-1.5 flex-wrap">
+                        <span>{rev.author}</span>
+                        {rev.verifiedOrderNumber && (
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold"
+                            style={{
+                              backgroundColor: theme.softTintColor,
+                              color: theme.primaryColor
+                            }}
+                          >
+                            <ShieldCheck className="w-2.5 h-2.5" />
+                            <span>{locale === 'fr' ? 'Achat vérifié' : 'مشتري موثّق'}</span>
+                          </span>
+                        )}
+                      </div>
                       {rev.wilaya && (
                         <div className={`text-[10px] flex items-center gap-0.5 ${mutedTextClass}`}>
                           <MapPin className="w-3 h-3" />
@@ -2571,6 +2628,21 @@ export const LandingPageView: React.FC<Props> = ({
                   </div>
                 </div>
                 <p className="text-xs leading-relaxed opacity-90">{rev.comment}</p>
+                {rev.photoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setReviewLightboxPhoto(rev.photoUrl!)}
+                    className="block w-full overflow-hidden rounded-xl border group cursor-pointer"
+                    style={{ borderColor: theme.borderColor }}
+                  >
+                    <img
+                      src={rev.photoUrl}
+                      alt={`${rev.author} - ${page.title}`}
+                      loading="lazy"
+                      className="w-full h-44 object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -3990,25 +4062,37 @@ export const LandingPageView: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || page.stock <= 0}
-                    className="w-full py-4 px-6 rounded-xl text-white font-black text-base sm:text-lg shadow-xl hover:shadow-2xl hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                    style={{ backgroundColor: theme.primaryColor }}
-                  >
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>
-                      {isSubmitting
-                        ? tr.submittingBtn
-                        : page.stock <= 0
-                        ? tr.unavailableBtn
-                        : paymentMethod === 'chargily'
-                        ? tr.confirmChargilyBtn
-                        : paymentMethod === 'baridimob'
-                        ? tr.confirmBaridimobBtn
-                        : tr.confirmCodBtn}
-                    </span>
-                  </button>
+                  {(() => {
+                    const selectedVarStock = getSelectedVariantsMaxStock(
+                      page.variants,
+                      selectedVariants
+                    );
+                    const isVarOut =
+                      selectedVarStock.maxStock !== null &&
+                      selectedVarStock.maxStock < Math.max(1, selectedOffer?.quantity || 1);
+                    const isOutOfStockAny = page.stock <= 0 || isVarOut;
+                    return (
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || isOutOfStockAny}
+                        className="w-full py-4 px-6 rounded-xl text-white font-black text-base sm:text-lg shadow-xl hover:shadow-2xl hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        style={{ backgroundColor: theme.primaryColor }}
+                      >
+                        <CheckCircle2 className="w-5 h-5" />
+                        <span>
+                          {isSubmitting
+                            ? tr.submittingBtn
+                            : isOutOfStockAny
+                            ? tr.unavailableBtn
+                            : paymentMethod === 'chargily'
+                            ? tr.confirmChargilyBtn
+                            : paymentMethod === 'baridimob'
+                            ? tr.confirmBaridimobBtn
+                            : tr.confirmCodBtn}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </form>
                       </div>
                     )}
@@ -5131,6 +5215,30 @@ export const LandingPageView: React.FC<Props> = ({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Customer Review Photo Lightbox */}
+      {reviewLightboxPhoto && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReviewLightboxPhoto(null)}
+        >
+          <div className="relative max-w-2xl w-full" onClick={e => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setReviewLightboxPhoto(null)}
+              aria-label="إغلاق"
+              className="absolute -top-11 left-0 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={reviewLightboxPhoto}
+              alt={page.title}
+              className="w-full max-h-[82vh] object-contain rounded-2xl bg-slate-900 shadow-2xl"
+            />
           </div>
         </div>
       )}

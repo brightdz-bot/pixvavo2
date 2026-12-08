@@ -28,6 +28,10 @@ const PlatformOwnerDashboard = React.lazy(() =>
 const OrderConfirmPage = React.lazy(() =>
   import('./components/storefront/OrderConfirmPage').then(m => ({ default: m.OrderConfirmPage }))
 );
+const ReviewSubmitPage = React.lazy(() =>
+  import('./components/storefront/ReviewSubmitPage').then(m => ({ default: m.ReviewSubmitPage }))
+);
+import { OfflineIndicator } from './components/common/OfflineIndicator';
 
 const RouteLoadingFallback: React.FC = () => (
   <div className="min-h-screen bg-[#fdfbf7] dark:bg-slate-950 flex items-center justify-center" dir="rtl">
@@ -45,6 +49,22 @@ function extractOrderConfirmTokenFromUrl(): string | null {
     if (direct && direct.trim()) return direct.trim();
     const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
     if (pathname === '/confirm-order') {
+      const tok = params.get('token');
+      if (tok && tok.trim()) return tok.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function extractReviewTokenFromUrl(): string | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const direct = params.get('review_order');
+    if (direct && direct.trim()) return direct.trim();
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (pathname === '/review') {
       const tok = params.get('token');
       if (tok && tok.trim()) return tok.trim();
     }
@@ -96,6 +116,9 @@ function AppContent() {
   const [confirmOrderToken, setConfirmOrderToken] = useState<string | null>(() =>
     extractOrderConfirmTokenFromUrl()
   );
+  const [reviewToken, setReviewToken] = useState<string | null>(() =>
+    extractReviewTokenFromUrl()
+  );
   const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner'>(() =>
     resolveInitialView()
   );
@@ -129,6 +152,7 @@ function AppContent() {
   useEffect(() => {
     const onPopState = () => {
       setConfirmOrderToken(extractOrderConfirmTokenFromUrl());
+      setReviewToken(extractReviewTokenFromUrl());
       const view = resolveInitialView();
       if (view === 'storefront') {
         setInitialSlug(getInitialSlugFromUrl());
@@ -154,12 +178,14 @@ function AppContent() {
 
   const handleGoToStorefront = (slug?: string) => {
     setConfirmOrderToken(null);
+    setReviewToken(null);
     setInitialSlug(slug || null);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('banana');
       url.searchParams.delete('owner');
       url.searchParams.delete('confirm_order');
+      url.searchParams.delete('review_order');
       url.searchParams.delete('token');
       url.searchParams.delete('shop');
       url.searchParams.delete('view');
@@ -190,6 +216,19 @@ function AppContent() {
           token={confirmOrderToken}
           onReturnToStore={() => handleGoToStorefront()}
         />
+        <OfflineIndicator />
+      </Suspense>
+    );
+  }
+
+  if (reviewToken) {
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <ReviewSubmitPage
+          token={reviewToken}
+          onReturnToStore={slug => handleGoToStorefront(slug)}
+        />
+        <OfflineIndicator />
       </Suspense>
     );
   }
@@ -243,6 +282,7 @@ function AppContent() {
           )}
         </Suspense>
       </div>
+      <OfflineIndicator />
     </div>
   );
 }

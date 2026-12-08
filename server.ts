@@ -178,7 +178,12 @@ async function startServer() {
         lastModified: true,
         setHeaders(res, filePath) {
           const normalized = filePath.replace(/\\/g, '/');
-          if (normalized.endsWith('/index.html')) {
+          if (
+            normalized.endsWith('/index.html') ||
+            normalized.endsWith('/sw.js') ||
+            normalized.endsWith('/registerSW.js') ||
+            normalized.endsWith('/manifest.webmanifest')
+          ) {
             res.setHeader('Cache-Control', 'no-cache, must-revalidate');
           } else if (normalized.includes('/assets/products/')) {
             res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');

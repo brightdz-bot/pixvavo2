@@ -4,21 +4,33 @@ import { storage } from '../../services/storage';
 import {
   AbandonedOrder,
   AbandonedOrderStatus,
+  CustomerReviewStatus,
+  CustomerReviewSubmission,
   DeliveryType,
   LandingPage,
+  LandingPageReview,
   Order,
   OrderStatus,
   Plan,
   PlatformStoreOverview,
   Store,
-  StoreApiConfig
+  StoreApiConfig,
+  TeamMember
 } from '../../types';
 import { ALGERIA_WILAYAS } from '../../data/wilayas';
 import { isUnlimitedLimit, resolvePlanById } from '../../data/plans';
 import { platformApi } from '../../services/platformApi';
 import type { ConvertAbandonedPayload } from './AbandonedOrdersTab';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { applyBrowserBranding } from '../../services/branding';
+import {
+  buildReviewWhatsAppMessage,
+  createPostDeliveryReviewLink,
+  deleteStoreCustomerReview,
+  fetchStoreCustomerReviews,
+  moderateStoreCustomerReview
+} from '../../services/reviewsApi';
 
 const OverviewTab = React.lazy(() =>
   import('./OverviewTab').then(m => ({ default: m.OverviewTab }))
@@ -46,6 +58,9 @@ const BillingTab = React.lazy(() =>
 );
 const TeamTab = React.lazy(() =>
   import('./TeamTab').then(m => ({ default: m.TeamTab }))
+);
+const ReviewsTab = React.lazy(() =>
+  import('./ReviewsTab').then(m => ({ default: m.ReviewsTab }))
 );
 const LoginModal = React.lazy(() =>
   import('../visitor/LoginModal').then(m => ({ default: m.LoginModal }))
@@ -85,7 +100,8 @@ import {
   LogOut,
   Lock,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  Star
 } from 'lucide-react';
 
 interface Props {
@@ -112,6 +128,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     | 'pages'
     | 'orders'
     | 'abandoned'
+    | 'reviews'
     | 'customers'
     | 'api'
     | 'billing'
@@ -126,6 +143,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         saved === 'pages' ||
         saved === 'orders' ||
         saved === 'abandoned' ||
+        saved === 'reviews' ||
         saved === 'customers' ||
         saved === 'api' ||
         saved === 'billing' ||
@@ -155,6 +173,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
   const [livePlatformStore, setLivePlatformStore] = useState<PlatformStoreOverview | null>(null);
   const [activePlan, setActivePlan] = useState<Plan>(() => resolvePlanById(currentStore?.planId));
   const [activeTeamCount, setActiveTeamCount] = useState<number>(0);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
 
   // First-time private store setup form (in Supabase mode when DB has no store yet)
   const [setupStoreName, setSetupStoreName] = useState('');
@@ -168,6 +187,11 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
   const [landingPages, setLandingPages] = useState<LandingPage[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [abandonedOrders, setAbandonedOrders] = useState<AbandonedOrder[]>([]);
+  const [customerReviews, setCustomerReviews] = useState<CustomerReviewSubmission[]>([]);
+  const [reviewInvites, setReviewInvites] = useState<
+    Array<{ orderNumber: string; reviewUrl: string; submitted: boolean }>
+  >([]);
+  const [isRefreshingReviews, setIsRefreshingReviews] = useState(false);
   const [abandonedNeedsSql, setAbandonedNeedsSql] = useState(false);
   const [domainNeedsSql, setDomainNeedsSql] = useState(false);
   const [isSyncingAbandoned, setIsSyncingAbandoned] = useState(false);
@@ -523,8 +547,18 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       setAbandonedNeedsSql(Boolean(abandonedRes.needsSqlMigration));
       applyBrowserBranding({
         title: `${store.name} | لوحة التحكم`,
-        iconUrl: apiRes.config.faviconUrl || store.logoUrl
+        iconUrl: apiRes.config.faviconUrl || store.logoUrl,
+        themeColor: store.brandColor || '#0f172a'
       });
+
+      void fetchStoreCustomerReviews(store.id)
+        .then(revRes => {
+          if (revRes.ok) {
+            setCustomerReviews(revRes.reviews);
+            setReviewInvites(revRes.invites);
+          }
+        })
+        .catch(() => {});
 
       // Keep server runtime cache warm for storefront CAPI / TikTok / auto-WhatsApp / Payments
       void fetch('/api/integrations/config', {
@@ -571,6 +605,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         .getTeamMembers(store.id)
         .then(teamRes => {
           if (teamRes.ok && teamRes.members) {
+            setTeamMembers(teamRes.members);
             setActiveTeamCount(teamRes.members.filter(m => m.isActive).length);
           }
         })
@@ -737,7 +772,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       }
       showToast(
         newStatus === 'cancelled'
-          ? 'تم إلغاء الطلب وإرجاع الكمية إلى المخزون تلقائياً'
+          ? 'تم تحديث الطلب كملغى/مرتجع وإرجاع الكمية إلى المخزون (والمقاس/اللون) تلقائياً'
           : 'تم تحديث حالة الطلب بنجاح'
       );
 
@@ -781,6 +816,76 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         setApiConfig(updatedCfg);
       }
 
+      // Auto-generate post-delivery verified review invite link (and optionally dispatch via WhatsApp API)
+      if (newStatus === 'delivered' && updatedOrder) {
+        const lpForReview = updatedPages.find(p => p.id === updatedOrder.landingPageId);
+        void createPostDeliveryReviewLink({
+          store,
+          order: updatedOrder,
+          landingPage: lpForReview
+        })
+          .then(async revLinkRes => {
+            if (!revLinkRes.ok || !revLinkRes.reviewUrl) return;
+            setReviewInvites(prev => {
+              const filtered = prev.filter(
+                i => i.orderNumber.toUpperCase() !== updatedOrder.orderNumber.toUpperCase()
+              );
+              return [
+                {
+                  orderNumber: updatedOrder.orderNumber,
+                  reviewUrl: revLinkRes.reviewUrl!,
+                  submitted: Boolean(revLinkRes.alreadySubmitted)
+                },
+                ...filtered
+              ];
+            });
+
+            if (
+              apiConfig?.reviewAutoSendWhatsApp &&
+              apiConfig.whatsappProvider &&
+              apiConfig.whatsappProvider !== 'none'
+            ) {
+              const productName =
+                lpForReview?.title ||
+                updatedOrder.items?.[0]?.title ||
+                updatedOrder.bundleLabel ||
+                'المنتج';
+              const waReviewMsg = buildReviewWhatsAppMessage({
+                customerName: updatedOrder.customerName,
+                storeName: store.name,
+                productName,
+                orderNumber: updatedOrder.orderNumber,
+                reviewUrl: revLinkRes.reviewUrl,
+                template: apiConfig.whatsappReviewTemplate
+              });
+              const waRes = await sendWhatsAppViaApi(
+                {
+                  storeId: store.id,
+                  phone: updatedOrder.customerPhone,
+                  message: waReviewMsg,
+                  orderNumber: updatedOrder.orderNumber,
+                  customerName: updatedOrder.customerName,
+                  status: updatedOrder.status,
+                  total: updatedOrder.total
+                },
+                apiConfig
+              );
+              const updatedCfg = await storage.appendApiDiagnosticLog(store, {
+                id: `log_${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                service: 'whatsapp',
+                action: 'auto_review_invite',
+                status: waRes.ok ? 'success' : 'error',
+                orderNumber: updatedOrder.orderNumber,
+                message: `إرسال رابط تقييم تلقائي للطلب #${updatedOrder.orderNumber}: ${waRes.message}`,
+                latencyMs: waRes.latencyMs
+              });
+              setApiConfig(updatedCfg);
+            }
+          })
+          .catch(() => {});
+      }
+
       // Optional auto-create parcel when confirming or shipping an order without tracking yet
       if (
         !options?.skipAutoCourier &&
@@ -796,6 +901,120 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     } else {
       showToast('خطأ: ' + (res.error || 'تعذر تحديث الطلب'));
     }
+  };
+
+  const handleRefreshReviews = async () => {
+    if (!store?.id) return;
+    setIsRefreshingReviews(true);
+    const res = await fetchStoreCustomerReviews(store.id);
+    if (res.ok) {
+      setCustomerReviews(res.reviews);
+      setReviewInvites(res.invites);
+    }
+    setIsRefreshingReviews(false);
+  };
+
+  const handleModerateCustomerReview = async (
+    review: CustomerReviewSubmission,
+    nextStatus: CustomerReviewStatus
+  ) => {
+    if (!store?.id) return;
+    const modRes = await moderateStoreCustomerReview(store.id, review.id, nextStatus);
+    if (!modRes.ok) {
+      showToast(modRes.message || 'تعذر تحديث حالة التقييم');
+      return;
+    }
+
+    setCustomerReviews(prev =>
+      prev.map(r =>
+        r.id === review.id
+          ? { ...r, status: nextStatus, reviewedAt: new Date().toISOString() }
+          : r
+      )
+    );
+
+    const targetPage =
+      landingPages.find(p => p.id === review.landingPageId) ||
+      (review.landingPageSlug
+        ? landingPages.find(p => p.slug === review.landingPageSlug)
+        : undefined);
+
+    if (targetPage) {
+      const existingReviews = Array.isArray(targetPage.reviews) ? targetPage.reviews : [];
+      const reviewEntryId = `verified_${review.id}`;
+      let nextReviews: LandingPageReview[];
+
+      if (nextStatus === 'approved') {
+        const verifiedEntry: LandingPageReview = {
+          id: reviewEntryId,
+          author: review.customerName,
+          wilaya: review.wilayaName,
+          rating: review.rating,
+          comment: review.comment,
+          photoUrl: review.photoUrl,
+          verifiedOrderNumber: review.orderNumber,
+          createdAt: review.submittedAt
+        };
+        const existsIdx = existingReviews.findIndex(r => r.id === reviewEntryId);
+        nextReviews =
+          existsIdx >= 0
+            ? existingReviews.map((r, i) => (i === existsIdx ? verifiedEntry : r))
+            : [verifiedEntry, ...existingReviews];
+      } else {
+        nextReviews = existingReviews.filter(r => r.id !== reviewEntryId);
+      }
+
+      const updatedPage: LandingPage = {
+        ...targetPage,
+        reviews: nextReviews,
+        integrations: {
+          ...targetPage.integrations,
+          reviews: nextReviews
+        }
+      };
+
+      const saveRes = await storage.saveLandingPage(updatedPage);
+      if (saveRes.success) {
+        setLandingPages(prev => prev.map(p => (p.id === updatedPage.id ? updatedPage : p)));
+      }
+    }
+
+    showToast(
+      nextStatus === 'approved'
+        ? 'تمت الموافقة ونشر التقييم الموثّق مباشرة في صفحة الهبوط'
+        : 'تم إخفاء التقييم من صفحة الهبوط'
+    );
+  };
+
+  const handleDeleteCustomerReview = async (review: CustomerReviewSubmission) => {
+    if (!store?.id) return;
+    const delRes = await deleteStoreCustomerReview(store.id, review.id);
+    if (!delRes.ok) {
+      showToast('تعذر حذف التقييم حالياً');
+      return;
+    }
+    setCustomerReviews(prev => prev.filter(r => r.id !== review.id));
+
+    const targetPage = landingPages.find(p => p.id === review.landingPageId);
+    if (targetPage && Array.isArray(targetPage.reviews)) {
+      const reviewEntryId = `verified_${review.id}`;
+      if (targetPage.reviews.some(r => r.id === reviewEntryId)) {
+        const nextReviews = targetPage.reviews.filter(r => r.id !== reviewEntryId);
+        const updatedPage: LandingPage = {
+          ...targetPage,
+          reviews: nextReviews,
+          integrations: {
+            ...targetPage.integrations,
+            reviews: nextReviews
+          }
+        };
+        const saveRes = await storage.saveLandingPage(updatedPage);
+        if (saveRes.success) {
+          setLandingPages(prev => prev.map(p => (p.id === updatedPage.id ? updatedPage : p)));
+        }
+      }
+    }
+    showToast('تم حذف التقييم بنجاح');
   };
 
   const handleSendOrderToCourier = async (order: Order) => {
@@ -982,20 +1201,46 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     await handleSaveApiConfig(cleared);
   };
 
-  const handleSaveAdSpend = async (adSpendTotal: number, adSpendByPage: Record<string, number>) => {
+  const handleSaveAdSpend = async (
+    adSpendTotal: number,
+    adSpendByPage: Record<string, number>,
+    returnShippingCostDzd?: number
+  ) => {
     if (!store) return;
     const baseCfg = apiConfig || storage.createDefaultStoreApiConfig(store);
     const nextCfg: StoreApiConfig = {
       ...baseCfg,
       adSpendTotal: Math.max(0, adSpendTotal),
-      adSpendByPage
+      adSpendByPage,
+      ...(returnShippingCostDzd !== undefined
+        ? { returnShippingCostDzd: Math.max(0, returnShippingCostDzd) }
+        : {})
     };
     const res = await storage.saveStoreApiConfig(nextCfg);
     if (res.success) {
       setApiConfig(nextCfg);
-      showToast('تم حفظ مصاريف الإعلانات وتحديث الأرباح الصافية');
+      showToast('تم حفظ مصاريف الإعلانات وتكلفة المرتجع وتحديث الأرباح الصافية');
     } else {
       showToast('خطأ: ' + (res.error || 'تعذر حفظ مصاريف الإعلانات'));
+    }
+  };
+
+  const handleSaveCallCenterConfig = async (
+    patch: Partial<Pick<StoreApiConfig, 'callCenterAgents' | 'orderCallCenter'>>,
+    successMsg = 'تم حفظ تحديثات مركز التأكيد بنجاح'
+  ) => {
+    if (!store) return;
+    const baseCfg = apiConfig || storage.createDefaultStoreApiConfig(store);
+    const nextCfg: StoreApiConfig = {
+      ...baseCfg,
+      ...patch
+    };
+    const res = await storage.saveStoreApiConfig(nextCfg);
+    if (res.success) {
+      setApiConfig(nextCfg);
+      showToast(successMsg);
+    } else {
+      showToast('خطأ: ' + (res.error || 'تعذر حفظ إعدادات مركز التأكيد'));
     }
   };
 
@@ -1266,6 +1511,8 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         | 'whatsappConfirmTemplate'
         | 'whatsappShippingTemplate'
         | 'whatsappAbandonedTemplate'
+        | 'whatsappReviewTemplate'
+        | 'reviewAutoSendWhatsApp'
         | 'faviconUrl'
         | 'storefrontStyle'
         | 'instagramUrl'
@@ -1659,6 +1906,12 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       icon: UserX,
       badge: abandonedOrders.filter(a => a.status === 'new').length
     },
+    {
+      id: 'reviews',
+      label: 'تقييمات الزبائن',
+      icon: Star,
+      badge: customerReviews.filter(r => r.status === 'pending').length
+    },
     { id: 'customers', label: 'سجل الزبائن', icon: Users },
     { id: 'api', label: 'الدفع والربط البرمجي', icon: Plug },
     { id: 'billing', label: 'الاشتراك والفوترة', icon: CreditCard },
@@ -1672,6 +1925,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       'pages',
       'orders',
       'abandoned',
+      'reviews',
       'customers',
       'api',
       'billing',
@@ -1758,6 +2012,13 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
             </span>
             <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
           </button>
+
+          <PWAInstallButton
+            context="merchant"
+            variant="sidebar"
+            appName={store.name}
+            showManualGuideFallback
+          />
 
           <nav className="space-y-1.5 pt-2">
             {navItems.map(item => {
@@ -1862,14 +2123,22 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
             </span>
           </div>
 
-          <button
-            onClick={() => onGoToStorefront()}
-            className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <StoreIcon className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">معاينة واجهة المتجر</span>
-            <ExternalLink className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-2">
+            <PWAInstallButton
+              context="merchant"
+              variant="header"
+              appName={store.name}
+              showManualGuideFallback
+            />
+            <button
+              onClick={() => onGoToStorefront()}
+              className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/80 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <StoreIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">معاينة واجهة المتجر</span>
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          </div>
         </header>
 
         {isStoreSuspended && (
@@ -1916,6 +2185,14 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                 </button>
               );
             })}
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+              <PWAInstallButton
+                context="merchant"
+                variant="sidebar"
+                appName={store.name}
+                showManualGuideFallback
+              />
+            </div>
           </div>
         )}
 
@@ -1984,6 +2261,9 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                     orders={orders}
                     landingPages={landingPages}
                     apiConfig={apiConfig}
+                    teamMembers={teamMembers}
+                    activeStaffMember={activeStaffMember}
+                    onSaveCallCenterConfig={handleSaveCallCenterConfig}
                     courierBusyOrderId={courierBusyOrderId}
                     lastCourierError={lastCourierError}
                     onDismissCourierError={() => setLastCourierError(null)}
@@ -2051,6 +2331,26 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                     }}
                   />
                 )}
+
+              {activeTab === 'reviews' && staffRole === 'owner' && (
+                <ReviewsTab
+                  store={store}
+                  orders={orders}
+                  landingPages={landingPages}
+                  apiConfig={apiConfig}
+                  reviews={customerReviews}
+                  reviewInvites={reviewInvites}
+                  isRefreshing={isRefreshingReviews}
+                  onRefresh={() => void handleRefreshReviews()}
+                  onModerateReview={handleModerateCustomerReview}
+                  onDeleteReview={handleDeleteCustomerReview}
+                  onSaveReviewSettings={patch =>
+                    handleSaveStoreExtras(patch, 'تم حفظ إعدادات تقييمات الزبائن بنجاح')
+                  }
+                  onPreviewPage={slug => onGoToStorefront(slug)}
+                  onNotify={showToast}
+                />
+              )}
 
               {activeTab === 'customers' && staffRole === 'owner' && (
                 <CustomersTab

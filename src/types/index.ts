@@ -85,6 +85,7 @@ export interface ProductVariant {
   options: string[]; // e.g. ["S", "M", "L", "XL"] أو ["أسود", "أبيض"]
   optionImages?: Record<string, string>; // رابط صورة لكل خيار (يتبدل تلقائياً في المعرض)
   optionColors?: Record<string, string>; // كود لون اختياري (Hex) لإظهار دائرة اللون
+  optionStocks?: Record<string, number>; // مخزون مستقل لكل مقاس أو لون (فارغ = يعتمد على مخزون المنتج العام)
 }
 
 export interface Product {
@@ -211,7 +212,31 @@ export interface LandingPageReview {
   wilaya?: string;
   rating: number; // 1..5
   comment: string;
+  photoUrl?: string; // صورة حقيقية للمنتج من الزبون
+  verifiedOrderNumber?: string; // رقم الطلب لتوثيق التقييم (مشتري موثّق)
   createdAt?: string;
+}
+
+export type CustomerReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CustomerReviewSubmission {
+  id: string;
+  storeId: string;
+  storeName: string;
+  landingPageId: string;
+  landingPageTitle: string;
+  landingPageSlug?: string;
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerPhone?: string;
+  wilayaName?: string;
+  rating: number; // 1..5
+  comment: string;
+  photoUrl?: string;
+  status: CustomerReviewStatus;
+  submittedAt: string;
+  reviewedAt?: string;
 }
 
 export interface PromoCoupon {
@@ -425,6 +450,9 @@ export interface StoreApiConfig {
   googleSheetWebhook: string;
   adSpendTotal?: number;
   adSpendByPage?: Record<string, number>;
+  returnShippingCostDzd?: number; // متوسط تكلفة الشحن الخاسرة لكل طرد مرتجع (دج)
+  callCenterAgents?: CallCenterAgent[];
+  orderCallCenter?: Record<string, OrderCallCenterMeta>;
   antiFraudEnabled?: boolean;
   duplicateWindowHours?: number;
   dailyMaxOrdersPerPhone?: number;
@@ -435,6 +463,8 @@ export interface StoreApiConfig {
   whatsappConfirmTemplate?: string;
   whatsappShippingTemplate?: string;
   whatsappAbandonedTemplate?: string;
+  whatsappReviewTemplate?: string;
+  reviewAutoSendWhatsApp?: boolean;
   faviconUrl?: string;
   storefrontStyle?: 'editorial' | 'minimal' | 'bold' | 'noir';
   instagramUrl?: string;
@@ -505,6 +535,35 @@ export interface TeamMember {
   isActive: boolean;
   createdAt: string;
   lastLoginAt?: string;
+}
+
+export type CallCenterStatus =
+  | 'pending'
+  | 'no_answer_1'
+  | 'no_answer_2'
+  | 'no_answer_3'
+  | 'callback'
+  | 'unreachable'
+  | 'confirmed'
+  | 'cancelled';
+
+export interface CallCenterAgent {
+  id: string;
+  name: string;
+  phone?: string;
+  isActive: boolean;
+}
+
+export interface OrderCallCenterMeta {
+  callStatus: CallCenterStatus;
+  attempts: number;
+  assignedAgentId?: string;
+  assignedAgentName?: string;
+  callbackAt?: string;
+  lastCallAt?: string;
+  lastNote?: string;
+  confirmedByAgentId?: string;
+  confirmedByAgentName?: string;
 }
 
 export interface SubscriptionRequest {

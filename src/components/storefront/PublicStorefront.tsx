@@ -24,6 +24,7 @@ import {
   saveStorefrontLocale
 } from '../../utils/storefrontI18n';
 import { SmartImage } from '../common/SmartImage';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { resolveLocalWebpVariant } from '../../data/defaultAssets';
 import type { StorefrontCartItem } from './StorefrontCartDrawer';
 import {
@@ -936,6 +937,13 @@ export const PublicStorefront: React.FC<Props> = ({
               </button>
             </div>
 
+            <PWAInstallButton
+              context="storefront"
+              variant="storefront_header"
+              appName={store.name}
+              locale={locale}
+            />
+
             <button
               type="button"
               onClick={() => setTrackOpen(true)}
@@ -1586,9 +1594,19 @@ export const PublicStorefront: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="mt-10 pt-6 border-t border-[color:var(--sf-line)] flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[color:var(--sf-mute)]">
-            <span>{tr.rightsReserved(new Date().getFullYear(), store.name)}</span>
-            <span>{tr.announcementDefault}</span>
+          <div className="mt-8 pt-6 border-t border-[color:var(--sf-line)] flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[color:var(--sf-mute)]">
+            <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
+              <span>{tr.rightsReserved(new Date().getFullYear(), store.name)}</span>
+              <span className="hidden sm:inline opacity-40">·</span>
+              <span>{tr.announcementDefault}</span>
+            </div>
+            <PWAInstallButton
+              context="storefront"
+              variant="storefront_footer"
+              appName={store.name}
+              locale={locale}
+              showManualGuideFallback
+            />
           </div>
         </div>
       </footer>

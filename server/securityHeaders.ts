@@ -44,6 +44,8 @@ export function buildContentSecurityPolicy(options: {
     "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://connect.facebook.net https://www.facebook.com https://graph.facebook.com https://analytics.tiktok.com https://business-api.tiktok.com https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com" +
       (isProd ? '' : ' ws://localhost:* ws://127.0.0.1:*'),
     "frame-src 'self' https://pay.chargily.net",
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
     ...(isProd ? ['upgrade-insecure-requests'] : [])
   ];
 

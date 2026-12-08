@@ -37,11 +37,31 @@ export function encodeCanvasOptimized(
 export function applyBrowserBranding(opts: {
   title?: string;
   iconUrl?: string;
+  themeColor?: string;
 }): void {
   if (typeof document === 'undefined') return;
 
   if (opts.title && opts.title.trim()) {
-    document.title = opts.title.trim();
+    const cleanTitle = opts.title.trim();
+    document.title = cleanTitle;
+    const appleTitle = document.head.querySelector(
+      'meta[name="apple-mobile-web-app-title"]'
+    ) as HTMLMetaElement | null;
+    if (appleTitle) {
+      appleTitle.content = cleanTitle.slice(0, 12);
+    }
+  }
+
+  if (opts.themeColor && /^#[0-9a-f]{3,8}$/i.test(opts.themeColor.trim())) {
+    let themeMeta = document.head.querySelector(
+      'meta[name="theme-color"]'
+    ) as HTMLMetaElement | null;
+    if (!themeMeta) {
+      themeMeta = document.createElement('meta');
+      themeMeta.name = 'theme-color';
+      document.head.appendChild(themeMeta);
+    }
+    themeMeta.content = opts.themeColor.trim();
   }
 
   const icon = (opts.iconUrl || '').trim();
@@ -61,7 +81,11 @@ export function applyBrowserBranding(opts: {
 
   upsertLink('icon');
   upsertLink('shortcut icon');
-  upsertLink('apple-touch-icon');
+  // iOS Safari does not support SVG apple-touch-icon; only update if raster image (PNG/WebP/JPG)
+  const isSvgIcon = /\.svg(\?|$)/i.test(icon) || icon.startsWith('data:image/svg');
+  if (!isSvgIcon) {
+    upsertLink('apple-touch-icon');
+  }
 }
 
 export async function resizeImageToDataUrl(

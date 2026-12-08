@@ -1,12 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   BlacklistEntry,
+  CallCenterAgent,
+  CallCenterStatus,
   DeliveryType,
   LandingPage,
   Order,
+  OrderCallCenterMeta,
   OrderStatus,
   Store,
-  StoreApiConfig
+  StoreApiConfig,
+  TeamMember
 } from '../../types';
 import { ALGERIA_WILAYAS, formatDZD, formatPlainDZD } from '../../data/wilayas';
 import { ConfirmDialog } from '../common/ConfirmDialog';
@@ -19,6 +23,13 @@ import {
 } from '../../services/integrations';
 import { ORDERS_SQL_MIGRATION_SNIPPET } from '../../services/storage';
 import { Code128Barcode } from '../common/Code128Barcode';
+import { CallCenterPanel, CALL_CENTER_STATUS_CONFIG } from './CallCenterPanel';
+import { BulkPickingListView } from './BulkPickingListView';
+import {
+  buildReviewWhatsAppHref,
+  buildReviewWhatsAppMessage,
+  createPostDeliveryReviewLink
+} from '../../services/reviewsApi';
 import {
   Search,
   Eye,
@@ -50,7 +61,13 @@ import {
   Copy,
   X,
   CreditCard,
-  Receipt
+  Receipt,
+  Headphones,
+  ClipboardList,
+  PhoneMissed,
+  UserCheck,
+  Star,
+  Check
 } from 'lucide-react';
 
 interface Props {
@@ -58,6 +75,12 @@ interface Props {
   orders: Order[];
   landingPages?: LandingPage[];
   apiConfig?: StoreApiConfig | null;
+  teamMembers?: TeamMember[];
+  activeStaffMember?: TeamMember | null;
+  onSaveCallCenterConfig?: (
+    patch: Partial<Pick<StoreApiConfig, 'callCenterAgents' | 'orderCallCenter'>>,
+    successMsg?: string
+  ) => Promise<void>;
   courierBusyOrderId?: string | null;
   lastCourierError?: {
     orderNumber: string;
@@ -134,6 +157,9 @@ export const OrdersTab: React.FC<Props> = ({
   orders,
   landingPages = [],
   apiConfig,
+  teamMembers = [],
+  activeStaffMember = null,
+  onSaveCallCenterConfig,
   courierBusyOrderId,
   lastCourierError,
   onDismissCourierError,
@@ -160,6 +186,10 @@ export const OrdersTab: React.FC<Props> = ({
 }) => {
   const [verifyingPaymentOrder, setVerifyingPaymentOrder] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [agentFilter, setAgentFilter] = useState<string>('all');
+  const [callCenterOpen, setCallCenterOpen] = useState<boolean>(false);
+  const [callCallbackInput, setCallCallbackInput] = useState<string>('');
+  const [callNoteInput, setCallNoteInput] = useState<string>('');
   const [search, setSearch] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkBusy, setIsBulkBusy] = useState(false);
@@ -169,7 +199,7 @@ export const OrdersTab: React.FC<Props> = ({
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
   const [printSlipOrders, setPrintSlipOrders] = useState<Order[]>([]);
-  const [slipFormat, setSlipFormat] = useState<'thermal' | 'a4'>('thermal');
+  const [slipFormat, setSlipFormat] = useState<'thermal' | 'a4' | 'picking'>('thermal');
   const [trackingCodeInput, setTrackingCodeInput] = useState<string>('');
   const [statusNoteInput, setStatusNoteInput] = useState<string>('');
   const [orderToCancel, setOrderToCancel] = useState<Order | null>(null);
@@ -232,10 +262,21 @@ export const OrdersTab: React.FC<Props> = ({
     [editWilayaId]
   );
 
+  const [orderReviewLink, setOrderReviewLink] = useState<string | null>(null);
+  const [orderReviewSubmitted, setOrderReviewSubmitted] = useState(false);
+  const [isGeneratingReviewLink, setIsGeneratingReviewLink] = useState(false);
+  const [copiedReviewLink, setCopiedReviewLink] = useState(false);
+
   useEffect(() => {
     setTrackingCodeInput(selectedOrder?.trackingCode || '');
     setStatusNoteInput('');
     setIsEditingDetails(false);
+    setOrderReviewLink(null);
+    setOrderReviewSubmitted(false);
+    setCopiedReviewLink(false);
+    const ccMeta = selectedOrder ? apiConfig?.orderCallCenter?.[selectedOrder.id] : undefined;
+    setCallCallbackInput(ccMeta?.callbackAt || '');
+    setCallNoteInput(ccMeta?.lastNote || '');
     if (selectedOrder) {
       const lp = landingPages.find(p => p.id === selectedOrder.landingPageId);
       const matchedOffer = lp?.offers.find(
@@ -250,6 +291,19 @@ export const OrdersTab: React.FC<Props> = ({
       setEditDeliveryType(selectedOrder.deliveryType === 'stop' ? 'stop' : 'home');
     }
   }, [selectedOrder?.id]);
+
+  const handleGenerateDeliveredReviewLink = async (order: Order): Promise<string | null> => {
+    setIsGeneratingReviewLink(true);
+    const lp = landingPages.find(p => p.id === order.landingPageId);
+    const res = await createPostDeliveryReviewLink({ store, order, landingPage: lp });
+    setIsGeneratingReviewLink(false);
+    if (res.ok && res.reviewUrl) {
+      setOrderReviewLink(res.reviewUrl);
+      setOrderReviewSubmitted(Boolean(res.alreadySubmitted));
+      return res.reviewUrl;
+    }
+    return null;
+  };
 
   // Anti-Fraud intelligence map for all orders
   const blacklistMap = useMemo(() => {
@@ -352,26 +406,251 @@ export const OrdersTab: React.FC<Props> = ({
     }
   };
 
+  // Call Center State & Agent Helpers
+  const orderCallCenterMap = useMemo<Record<string, OrderCallCenterMeta>>(
+    () => apiConfig?.orderCallCenter || {},
+    [apiConfig?.orderCallCenter]
+  );
+
+  const customAgentIds = useMemo(
+    () => new Set((apiConfig?.callCenterAgents || []).map(a => a.id)),
+    [apiConfig?.callCenterAgents]
+  );
+
+  const mergedCallAgents = useMemo<CallCenterAgent[]>(() => {
+    const map = new Map<string, CallCenterAgent>();
+    for (const tm of teamMembers) {
+      if (tm.isActive) {
+        map.set(tm.id, {
+          id: tm.id,
+          name: tm.name,
+          phone: tm.email,
+          isActive: true
+        });
+      }
+    }
+    for (const ag of apiConfig?.callCenterAgents || []) {
+      if (!map.has(ag.id)) {
+        map.set(ag.id, ag);
+      }
+    }
+    return Array.from(map.values());
+  }, [teamMembers, apiConfig?.callCenterAgents]);
+
+  const callFollowUpCount = useMemo(
+    () =>
+      orders.filter(o => {
+        if (o.status !== 'new') return false;
+        const st = orderCallCenterMap[o.id]?.callStatus;
+        return (
+          st === 'no_answer_1' ||
+          st === 'no_answer_2' ||
+          st === 'no_answer_3' ||
+          st === 'callback' ||
+          st === 'unreachable'
+        );
+      }).length,
+    [orders, orderCallCenterMap]
+  );
+
+  const callbackCount = useMemo(
+    () =>
+      orders.filter(
+        o => o.status === 'new' && orderCallCenterMap[o.id]?.callStatus === 'callback'
+      ).length,
+    [orders, orderCallCenterMap]
+  );
+
+  const handleAddCustomAgent = async (name: string, phone?: string) => {
+    if (!onSaveCallCenterConfig) return;
+    const nextAgent: CallCenterAgent = {
+      id: `cc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      name,
+      phone,
+      isActive: true
+    };
+    const nextList = [...(apiConfig?.callCenterAgents || []), nextAgent];
+    await onSaveCallCenterConfig(
+      { callCenterAgents: nextList },
+      `تمت إضافة الموظف «${name}» إلى فريق التأكيد`
+    );
+  };
+
+  const handleRemoveCustomAgent = async (agentId: string) => {
+    if (!onSaveCallCenterConfig) return;
+    const nextList = (apiConfig?.callCenterAgents || []).filter(a => a.id !== agentId);
+    if (agentFilter === agentId) setAgentFilter('all');
+    await onSaveCallCenterConfig(
+      { callCenterAgents: nextList },
+      'تمت إزالة الموظف من قائمة فريق التأكيد'
+    );
+  };
+
+  const handleAutoDistributeOrders = async () => {
+    if (!onSaveCallCenterConfig) return;
+    const activeAgents = mergedCallAgents.filter(a => a.isActive);
+    if (activeAgents.length === 0) return;
+
+    const unassignedNew = orders.filter(
+      o => o.status === 'new' && !orderCallCenterMap[o.id]?.assignedAgentId
+    );
+    if (unassignedNew.length === 0) return;
+
+    const nextMap: Record<string, OrderCallCenterMeta> = { ...orderCallCenterMap };
+    unassignedNew.forEach((ord, idx) => {
+      const ag = activeAgents[idx % activeAgents.length];
+      const existing = nextMap[ord.id];
+      nextMap[ord.id] = {
+        ...existing,
+        callStatus: existing?.callStatus || 'pending',
+        attempts: existing?.attempts || 0,
+        assignedAgentId: ag.id,
+        assignedAgentName: ag.name
+      };
+    });
+
+    await onSaveCallCenterConfig(
+      { orderCallCenter: nextMap },
+      `تم توزيع ${unassignedNew.length} طلب جديد بالتساوي على ${activeAgents.length} موظفين`
+    );
+  };
+
+  const handleAssignOrderAgent = async (orderId: string, agentId: string) => {
+    if (!onSaveCallCenterConfig) return;
+    const ag = mergedCallAgents.find(a => a.id === agentId);
+    const existing = orderCallCenterMap[orderId];
+    const nextMap: Record<string, OrderCallCenterMeta> = {
+      ...orderCallCenterMap,
+      [orderId]: {
+        ...existing,
+        callStatus: existing?.callStatus || 'pending',
+        attempts: existing?.attempts || 0,
+        assignedAgentId: ag?.id || undefined,
+        assignedAgentName: ag?.name || undefined
+      }
+    };
+    await onSaveCallCenterConfig(
+      { orderCallCenter: nextMap },
+      ag ? `تم إسناد الطلب إلى ${ag.name}` : 'تم إلغاء إسناد الموظف'
+    );
+  };
+
+  const handleRecordCallOutcome = async (
+    order: Order,
+    outcome: CallCenterStatus,
+    options?: { callbackAt?: string; note?: string }
+  ) => {
+    const existing = orderCallCenterMap[order.id];
+    const agentId = existing?.assignedAgentId || activeStaffMember?.id;
+    const agentName = existing?.assignedAgentName || activeStaffMember?.name;
+    const nextAttempts =
+      outcome === 'no_answer_1'
+        ? Math.max(1, (existing?.attempts || 0) + 1)
+        : outcome === 'no_answer_2'
+          ? Math.max(2, (existing?.attempts || 0) + 1)
+          : outcome === 'no_answer_3'
+            ? Math.max(3, (existing?.attempts || 0) + 1)
+            : (existing?.attempts || 0) + 1;
+
+    const cleanNote = (options?.note ?? callNoteInput).trim();
+    const cleanCallback =
+      outcome === 'callback' ? (options?.callbackAt ?? callCallbackInput).trim() : undefined;
+
+    const nextMeta: OrderCallCenterMeta = {
+      ...existing,
+      callStatus: outcome,
+      attempts: nextAttempts,
+      assignedAgentId: agentId,
+      assignedAgentName: agentName,
+      callbackAt: cleanCallback || existing?.callbackAt,
+      lastCallAt: new Date().toISOString(),
+      lastNote: cleanNote || existing?.lastNote,
+      ...(outcome === 'confirmed'
+        ? {
+            confirmedByAgentId: agentId,
+            confirmedByAgentName: agentName
+          }
+        : {})
+    };
+
+    if (onSaveCallCenterConfig) {
+      await onSaveCallCenterConfig(
+        {
+          orderCallCenter: {
+            ...orderCallCenterMap,
+            [order.id]: nextMeta
+          }
+        },
+        `تم تسجيل حالة المكالمة: ${CALL_CENTER_STATUS_CONFIG[outcome].label}`
+      );
+    }
+
+    if (outcome === 'confirmed' && order.status === 'new') {
+      onUpdateStatus(
+        order.id,
+        'confirmed',
+        cleanNote ||
+          (agentName
+            ? `تأكيد هاتفي بواسطة ${agentName}`
+            : 'تم تأكيد الطلب عبر مكالمة التأكيد')
+      );
+    } else if (outcome === 'cancelled' && order.status !== 'cancelled') {
+      onUpdateStatus(
+        order.id,
+        'cancelled',
+        cleanNote ||
+          (agentName ? `إلغاء هاتفي بواسطة ${agentName}` : 'إلغاء الطلب عبر مكالمة التأكيد')
+      );
+    }
+  };
+
+  const confirmedOrdersList = useMemo(
+    () => orders.filter(o => o.status === 'confirmed'),
+    [orders]
+  );
+
   const filteredOrders = orders.filter(o => {
+    const ccMeta = orderCallCenterMap[o.id];
     const matchesStatus =
       statusFilter === 'all'
         ? true
         : statusFilter === 'fraud'
           ? Boolean(fraudFlagsByOrderId.get(o.id)?.hasAnyFlag)
-          : o.status === statusFilter;
+          : statusFilter === 'call_followup'
+            ? o.status === 'new' &&
+              (ccMeta?.callStatus === 'no_answer_1' ||
+                ccMeta?.callStatus === 'no_answer_2' ||
+                ccMeta?.callStatus === 'no_answer_3' ||
+                ccMeta?.callStatus === 'callback' ||
+                ccMeta?.callStatus === 'unreachable')
+            : statusFilter === 'call_callback'
+              ? o.status === 'new' && ccMeta?.callStatus === 'callback'
+              : o.status === statusFilter;
+
+    const matchesAgent =
+      agentFilter === 'all'
+        ? true
+        : agentFilter === 'unassigned'
+          ? !ccMeta?.assignedAgentId
+          : ccMeta?.assignedAgentId === agentFilter ||
+            ccMeta?.confirmedByAgentId === agentFilter;
+
     const matchesSearch =
       o.orderNumber.toLowerCase().includes(search.toLowerCase()) ||
       o.customerName.toLowerCase().includes(search.toLowerCase()) ||
       o.customerPhone.includes(search) ||
       o.wilayaName.toLowerCase().includes(search.toLowerCase()) ||
       (o.commune || '').toLowerCase().includes(search.toLowerCase()) ||
-      (o.trackingCode || '').toLowerCase().includes(search.toLowerCase());
-    return matchesStatus && matchesSearch;
+      (o.trackingCode || '').toLowerCase().includes(search.toLowerCase()) ||
+      (ccMeta?.assignedAgentName || '').toLowerCase().includes(search.toLowerCase());
+    return matchesStatus && matchesAgent && matchesSearch;
   });
 
   const getStatusCount = (st: string) => {
     if (st === 'all') return orders.length;
     if (st === 'fraud') return flaggedOrdersCount;
+    if (st === 'call_followup') return callFollowUpCount;
+    if (st === 'call_callback') return callbackCount;
     return orders.filter(o => o.status === st).length;
   };
 
@@ -692,6 +971,47 @@ export const OrdersTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Bulk Print Confirmed Orders (Labels + Picking List) */}
+          {confirmedOrdersList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedIds(new Set(confirmedOrdersList.map(o => o.id)));
+                setSlipFormat('picking');
+                setPrintSlipOrders(confirmedOrdersList);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>طباعة وتجهيز المؤكدة ({confirmedOrdersList.length})</span>
+            </button>
+          )}
+
+          {/* Call Center & Confirmation Team Toggle */}
+          <button
+            type="button"
+            onClick={() => setCallCenterOpen(v => !v)}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer ${
+              callCenterOpen
+                ? 'bg-indigo-600 border-indigo-600 text-white'
+                : 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+            }`}
+          >
+            <Headphones className="w-3.5 h-3.5" />
+            <span>مركز التأكيد والفريق</span>
+            {callFollowUpCount > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
+                  callCenterOpen
+                    ? 'bg-white/20 text-white'
+                    : 'bg-indigo-600 text-white'
+                }`}
+              >
+                {callFollowUpCount}
+              </span>
+            )}
+          </button>
+
           {/* Anti-Fraud & Blacklist Modal Button */}
           <button
             type="button"
@@ -904,57 +1224,118 @@ export const OrdersTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Status Filter Tabs (Including Fraud / Duplicate Alert Filter) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        <button
-          onClick={() => setStatusFilter('all')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer ${
-            statusFilter === 'all'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          <span>جميع الطلبات</span>
-          <span className="px-1.5 rounded-full text-[10px] bg-black/15 tabular-nums">
-            {getStatusCount('all')}
-          </span>
-        </button>
+      {/* Call Center & Agent Performance Panel */}
+      {callCenterOpen && (
+        <CallCenterPanel
+          orders={orders}
+          agents={mergedCallAgents}
+          customAgentIds={customAgentIds}
+          orderCallCenter={orderCallCenterMap}
+          selectedAgentFilter={agentFilter}
+          onSelectAgentFilter={setAgentFilter}
+          onAddCustomAgent={onSaveCallCenterConfig ? handleAddCustomAgent : undefined}
+          onRemoveCustomAgent={onSaveCallCenterConfig ? handleRemoveCustomAgent : undefined}
+          onAutoDistribute={onSaveCallCenterConfig ? handleAutoDistributeOrders : undefined}
+          canManageAgents={!hideFinancials && Boolean(onSaveCallCenterConfig)}
+          onClose={() => setCallCenterOpen(false)}
+        />
+      )}
 
-        {(['new', 'confirmed', 'shipping', 'delivered', 'cancelled'] as OrderStatus[]).map(st => {
-          const cfg = statusConfigs[st];
-          const isSelected = statusFilter === st;
-          return (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-                isSelected
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:border-slate-300'
-              }`}
+      {/* Status & Call Center Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => setStatusFilter('all')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 cursor-pointer ${
+              statusFilter === 'all'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800'
+            }`}
+          >
+            <span>جميع الطلبات</span>
+            <span className="px-1.5 rounded-full text-[10px] bg-black/15 tabular-nums">
+              {getStatusCount('all')}
+            </span>
+          </button>
+
+          {(['new', 'confirmed', 'shipping', 'delivered', 'cancelled'] as OrderStatus[]).map(st => {
+            const cfg = statusConfigs[st];
+            const isSelected = statusFilter === st;
+            return (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                  isSelected
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                }`}
+              >
+                <span>{cfg.label}</span>
+                <span className="px-1.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 tabular-nums">
+                  {getStatusCount(st)}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            onClick={() => setStatusFilter('call_followup')}
+            className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+              statusFilter === 'call_followup'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'bg-amber-50/80 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+            }`}
+          >
+            <PhoneMissed className="w-3.5 h-3.5" />
+            <span>لم يرد / متابعة</span>
+            <span className="px-1.5 rounded-full text-[10px] bg-black/10 tabular-nums">
+              {callFollowUpCount}
+            </span>
+          </button>
+
+          <button
+            onClick={() => setStatusFilter('fraud')}
+            className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+              statusFilter === 'fraud'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-rose-50/80 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>مكرر / مشبوه</span>
+            <span className="px-1.5 rounded-full text-[10px] bg-black/10 tabular-nums">
+              {flaggedOrdersCount}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {mergedCallAgents.length > 0 && (
+            <select
+              value={agentFilter}
+              onChange={e => setAgentFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold text-slate-700 dark:text-slate-200"
             >
-              <span>{cfg.label}</span>
-              <span className="px-1.5 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 tabular-nums">
-                {getStatusCount(st)}
-              </span>
+              <option value="all">كل موظفي التأكيد</option>
+              <option value="unassigned">طلبات غير مسندة</option>
+              {mergedCallAgents.map(ag => (
+                <option key={ag.id} value={ag.id}>
+                  الموظف: {ag.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {confirmedOrdersList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set(confirmedOrdersList.map(o => o.id)))}
+              className="px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold whitespace-nowrap cursor-pointer hover:bg-emerald-100/70"
+            >
+              تحديد كل المؤكدة ({confirmedOrdersList.length})
             </button>
-          );
-        })}
-
-        <button
-          onClick={() => setStatusFilter('fraud')}
-          className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
-            statusFilter === 'fraud'
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'bg-rose-50/80 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-          }`}
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          <span>مكرر / مشبوه</span>
-          <span className="px-1.5 rounded-full text-[10px] bg-black/10 tabular-nums">
-            {flaggedOrdersCount}
-          </span>
-        </button>
+          )}
+        </div>
       </div>
 
       {/* Bulk Action Bar (Visible whenever >= 1 checkbox selected) */}
@@ -1031,11 +1412,26 @@ export const OrdersTab: React.FC<Props> = ({
 
             <button
               type="button"
-              onClick={() => setPrintSlipOrders(selectedOrdersList)}
+              onClick={() => {
+                setSlipFormat('thermal');
+                setPrintSlipOrders(selectedOrdersList);
+              }}
               className="px-3 py-1.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>طباعة البوليصات ({selectedOrdersList.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSlipFormat('picking');
+                setPrintSlipOrders(selectedOrdersList);
+              }}
+              className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>ورقة تحضير الطرود ({selectedOrdersList.length})</span>
             </button>
 
             {onDeleteOrders && (
@@ -1203,6 +1599,33 @@ export const OrdersTab: React.FC<Props> = ({
                         >
                           {cfg.label}
                         </span>
+                        {(() => {
+                          const cc = orderCallCenterMap[order.id];
+                          if (!cc) return null;
+                          const showCallTag =
+                            order.status === 'new' &&
+                            cc.callStatus &&
+                            cc.callStatus !== 'pending' &&
+                            cc.callStatus !== 'confirmed';
+                          return (
+                            <div className="mt-1 space-y-0.5">
+                              {showCallTag && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black inline-block whitespace-nowrap ${CALL_CENTER_STATUS_CONFIG[cc.callStatus].badgeClass}`}
+                                >
+                                  {CALL_CENTER_STATUS_CONFIG[cc.callStatus].shortLabel}
+                                  {cc.callbackAt ? ` · ${cc.callbackAt}` : ''}
+                                </span>
+                              )}
+                              {cc.assignedAgentName && (
+                                <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold flex items-center gap-1 whitespace-nowrap">
+                                  <UserCheck className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{cc.assignedAgentName}</span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                         {order.customerConfirmedAt && (
                           <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-1 whitespace-nowrap">
                             {order.status === 'cancelled'
@@ -1801,6 +2224,103 @@ export const OrdersTab: React.FC<Props> = ({
               </div>
             )}
 
+            {/* Call Center Follow-Up & Agent Assignment Box */}
+            {onSaveCallCenterConfig && (
+              <div className="p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-900/70 space-y-3 text-xs">
+                {(() => {
+                  const cc = orderCallCenterMap[selectedOrder.id];
+                  const activeCallStatus: CallCenterStatus = cc?.callStatus || 'pending';
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-black text-indigo-900 dark:text-indigo-200">
+                          <Headphones className="w-4 h-4 text-indigo-600 shrink-0" />
+                          <span>متابعة مكالمة التأكيد (Call Center)</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${CALL_CENTER_STATUS_CONFIG[activeCallStatus].badgeClass}`}
+                          >
+                            {CALL_CENTER_STATUS_CONFIG[activeCallStatus].label}
+                          </span>
+                        </div>
+                        {mergedCallAgents.length > 0 && (
+                          <select
+                            value={cc?.assignedAgentId || ''}
+                            onChange={e => handleAssignOrderAgent(selectedOrder.id, e.target.value)}
+                            className="px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-[11px] font-bold"
+                          >
+                            <option value="">إسناد لموظف تأكيد...</option>
+                            {mergedCallAgents.map(ag => (
+                              <option key={ag.id} value={ag.id}>
+                                {ag.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+
+                      {selectedOrder.status === 'new' && (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={callCallbackInput}
+                              onChange={e => setCallCallbackInput(e.target.value)}
+                              placeholder="موعد إعادة الاتصال (مثال: غداً 14:00)"
+                              className="px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={callNoteInput}
+                              onChange={e => setCallNoteInput(e.target.value)}
+                              placeholder="ملاحظة المكالمة (اختياري)"
+                              className="px-3 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-xs"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                'no_answer_1',
+                                'no_answer_2',
+                                'no_answer_3',
+                                'callback',
+                                'unreachable',
+                                'confirmed'
+                              ] as CallCenterStatus[]
+                            ).map(st => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => handleRecordCallOutcome(selectedOrder, st)}
+                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${CALL_CENTER_STATUS_CONFIG[st].btnClass}`}
+                              >
+                                {CALL_CENTER_STATUS_CONFIG[st].shortLabel}
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+
+                      {cc && (cc.attempts > 0 || cc.lastCallAt || cc.lastNote) && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 border-t border-indigo-200/60 dark:border-indigo-900/50 tabular-nums">
+                          <span>عدد المحاولات: <strong>{cc.attempts}</strong></span>
+                          {cc.lastCallAt && (
+                            <span>آخر اتصال: {new Date(cc.lastCallAt).toLocaleString('ar-DZ')}</span>
+                          )}
+                          {cc.callbackAt && (
+                            <span className="text-indigo-700 dark:text-indigo-300 font-bold">
+                              موعد العودة: {cc.callbackAt}
+                            </span>
+                          )}
+                          {cc.lastNote && <span>ملاحظة: {cc.lastNote}</span>}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
             {/* Courier Tracking Code + Status Actions */}
             {selectedOrder.status !== 'delivered' && selectedOrder.status !== 'cancelled' && (
               <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-3">
@@ -1867,6 +2387,107 @@ export const OrdersTab: React.FC<Props> = ({
                     إلغاء الطلب
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Post-Delivery Verified Customer Review Invite Card */}
+            {selectedOrder.status === 'delivered' && (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    <Star className="w-4 h-4 fill-amber-400 text-amber-500 shrink-0" />
+                    <span>جمع تقييم حقيقي بصورة المنتج بعد التسليم</span>
+                  </div>
+                  {orderReviewSubmitted && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                      تم استلام التقييم
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                  أرسل للزبون رابطاً موثّقاً لإضافة تقييمه وصورة المنتج، ثم وافق عليه من قسم «تقييمات الزبائن» ليظهر مباشرة في صفحة الهبوط.
+                </p>
+
+                {orderReviewLink ? (
+                  <div className="space-y-2.5">
+                    <div
+                      dir="ltr"
+                      className="px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate"
+                    >
+                      {orderReviewLink}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(orderReviewLink);
+                            setCopiedReviewLink(true);
+                            window.setTimeout(() => setCopiedReviewLink(false), 2500);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedReviewLink ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>تم نسخ الرابط</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>نسخ رابط التقييم</span>
+                          </>
+                        )}
+                      </button>
+
+                      <a
+                        href={buildReviewWhatsAppHref(
+                          selectedOrder.customerPhone,
+                          buildReviewWhatsAppMessage({
+                            customerName: selectedOrder.customerName,
+                            storeName: store.name,
+                            productName:
+                              orderLandingPage?.title ||
+                              selectedOrder.items?.[0]?.title ||
+                              selectedOrder.bundleLabel ||
+                              'المنتج',
+                            orderNumber: selectedOrder.orderNumber,
+                            reviewUrl: orderReviewLink,
+                            template: apiConfig?.whatsappReviewTemplate
+                          })
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>إرسال للزبون عبر واتساب</span>
+                      </a>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isGeneratingReviewLink}
+                    onClick={() => void handleGenerateDeliveredReviewLink(selectedOrder)}
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {isGeneratingReviewLink ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>جارٍ تجهيز الرابط...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Star className="w-3.5 h-3.5" />
+                        <span>توليد رابط تقييم الزبون</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             )}
 
@@ -2060,22 +2681,30 @@ export const OrdersTab: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Printable Slips Modal (Single or Batch — Thermal 10x15cm & A4 with Code-128 Barcode) */}
+      {/* Printable Slips & Picking List Modal (Thermal 10x15cm, A4 & Warehouse Picking List) */}
       {printSlipOrders.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto print:static print:p-0 print:bg-white">
           <div
             className={`relative w-full bg-white text-slate-900 p-5 md:p-7 rounded-2xl shadow-2xl text-right space-y-5 border border-slate-300 my-8 max-h-[92vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-0 print:p-0 print:my-0 ${
-              slipFormat === 'thermal' ? 'max-w-xl' : 'max-w-2xl'
+              slipFormat === 'picking'
+                ? 'max-w-4xl'
+                : slipFormat === 'thermal'
+                  ? 'max-w-xl'
+                  : 'max-w-2xl'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 print:hidden">
               <div>
                 <h3 className="text-base font-black flex items-center gap-2">
                   <Printer className="w-4 h-4 text-emerald-600" />
-                  <span>طباعة بوليصات التوصيل بالباركود ({printSlipOrders.length})</span>
+                  <span>
+                    {slipFormat === 'picking'
+                      ? `ورقة تحضير وتغليف الطرود (${printSlipOrders.length})`
+                      : `طباعة بوليصات التوصيل بالباركود (${printSlipOrders.length})`}
+                  </span>
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  اختر مقاس الطابعة الحرارية للطرود أو ورق عادي مع باركود قابل للمسح الضوئي
+                  بدّل بين ملصقات التغليف الحرارية وورق A4 وورقة تحضير المخزن الجماعية بضغطة زر
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2089,7 +2718,7 @@ export const OrdersTab: React.FC<Props> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    ملصق حراري 10×15 سم
+                    ملصق حراري 10×15
                   </button>
                   <button
                     type="button"
@@ -2100,7 +2729,18 @@ export const OrdersTab: React.FC<Props> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    ورق عادي A4
+                    بوليصة A4
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSlipFormat('picking')}
+                    className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                      slipFormat === 'picking'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ورقة تحضير الطرود
                   </button>
                 </div>
                 <button
@@ -2120,6 +2760,9 @@ export const OrdersTab: React.FC<Props> = ({
               </div>
             </div>
 
+            {slipFormat === 'picking' ? (
+              <BulkPickingListView store={store} orders={printSlipOrders} />
+            ) : (
             <div className="space-y-6">
               {printSlipOrders.map((slip, idx) => {
                 const barcodeValue = slip.trackingCode?.trim() || slip.orderNumber;
@@ -2298,6 +2941,7 @@ export const OrdersTab: React.FC<Props> = ({
                 );
               })}
             </div>
+            )}
           </div>
         </div>
       )}

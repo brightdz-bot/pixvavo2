@@ -1,5 +1,17 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+
+// Register PWA service worker for offline resilience and installability
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  registerSW({
+    immediate: true,
+    onRegisterError(err) {
+      // Non-fatal in restricted iframe environments
+      console.warn('PWA service worker registration skipped:', err);
+    }
+  });
+}
 
 createRoot(document.getElementById('root')!).render(<App />);

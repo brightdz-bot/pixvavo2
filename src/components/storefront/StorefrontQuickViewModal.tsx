@@ -3,6 +3,12 @@ import { LandingPage, ProductVariant, StorefrontLocale } from '../../types';
 import { formatDZD } from '../../data/wilayas';
 import { parseProductVideo } from '../../utils/videoMedia';
 import { STOREFRONT_STRINGS, getSavedStorefrontLocale } from '../../utils/storefrontI18n';
+import {
+  getOptionStock,
+  getSelectedVariantsMaxStock,
+  isOptionOutOfStock,
+  pickDefaultVariantSelections
+} from '../../utils/variantStock';
 import { SmartImage } from '../common/SmartImage';
 import {
   X,
@@ -75,16 +81,11 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
   }, [page.id, offers]);
 
   useEffect(() => {
-    const init: Record<string, string> = {};
-    (page.variants || []).forEach(v => {
-      if (v.options && v.options.length > 0) {
-        init[v.name] = v.options[0];
-      }
-    });
-    setSelectedVariants(init);
+    setSelectedVariants(pickDefaultVariantSelections(page.variants));
   }, [page.id, page.variants]);
 
   const handlePickVariant = (variant: ProductVariant, opt: string) => {
+    if (isOptionOutOfStock(variant, opt)) return;
     setSelectedVariants(prev => ({ ...prev, [variant.name]: opt }));
     const linkedImg = variant.optionImages?.[opt];
     if (linkedImg) {
@@ -115,7 +116,27 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
     return entries.map(([k, v]) => `${k}: ${v}`).join(' · ');
   }, [selectedVariants]);
 
+  const variantStockInfo = useMemo(
+    () => getSelectedVariantsMaxStock(page.variants, selectedVariants),
+    [page.variants, selectedVariants]
+  );
+  const maxSelectableQty = useMemo(() => {
+    const baseCap = page.stock > 0 ? Math.min(10, page.stock) : 0;
+    if (variantStockInfo.maxStock !== null) {
+      return Math.max(0, Math.min(baseCap || 10, variantStockInfo.maxStock));
+    }
+    return baseCap;
+  }, [page.stock, variantStockInfo.maxStock]);
+  const isSelectedUnavailable = maxSelectableQty <= 0;
+
+  useEffect(() => {
+    if (maxSelectableQty > 0 && quantity > maxSelectableQty) {
+      setQuantity(maxSelectableQty);
+    }
+  }, [maxSelectableQty, quantity]);
+
   const handleAdd = () => {
+    if (isSelectedUnavailable) return;
     const offerId = activeOffer?.id || 'default';
     const itemKey = `${page.id}__${offerId}__${variantLabel}`;
     onAddToCart({
@@ -379,17 +400,34 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                             const selected = (selectedVariants[v.name] || v.options[0]) === opt;
                             const optImg = v.optionImages?.[opt];
                             const optColor = v.optionColors?.[opt];
+                            const optStock = getOptionStock(v, opt);
+                            const soldOut = optStock !== null && optStock <= 0;
                             return (
                               <button
                                 key={opt}
                                 type="button"
+                                disabled={soldOut}
                                 onClick={() => handlePickVariant(v, opt)}
-                                className="px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                                className={`px-3 py-1.5 text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                                  soldOut ? 'opacity-45 cursor-not-allowed line-through' : 'cursor-pointer'
+                                }`}
                                 style={{
                                   borderRadius: 'var(--sf-radius-btn)',
-                                  borderColor: selected ? 'var(--sf-gold)' : 'var(--sf-line)',
-                                  backgroundColor: selected ? 'var(--sf-gold)' : 'transparent',
-                                  color: selected ? 'var(--sf-on-accent)' : 'var(--sf-ivory)'
+                                  borderColor: soldOut
+                                    ? 'var(--sf-line)'
+                                    : selected
+                                      ? 'var(--sf-gold)'
+                                      : 'var(--sf-line)',
+                                  backgroundColor: soldOut
+                                    ? 'transparent'
+                                    : selected
+                                      ? 'var(--sf-gold)'
+                                      : 'transparent',
+                                  color: soldOut
+                                    ? 'var(--sf-mute)'
+                                    : selected
+                                      ? 'var(--sf-on-accent)'
+                                      : 'var(--sf-ivory)'
                                 }}
                               >
                                 {optColor && (
@@ -407,6 +445,11 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                                   />
                                 )}
                                 <span>{opt}</span>
+                                {soldOut && (
+                                  <span className="no-underline text-[9px] font-black text-rose-400">
+                                    ({tr.soldOutShort})
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
@@ -427,18 +470,20 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                 >
                   <button
                     type="button"
+                    disabled={isSelectedUnavailable}
                     onClick={() => setQuantity(q => Math.max(1, q - 1))}
                     aria-label="إنقاص الكمية"
-                    className="w-10 h-11 flex items-center justify-center hover:text-[color:var(--sf-gold)] cursor-pointer"
+                    className="w-10 h-11 flex items-center justify-center hover:text-[color:var(--sf-gold)] cursor-pointer disabled:opacity-40"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
                   <span className="w-8 text-center text-sm font-bold tabular-nums">{quantity}</span>
                   <button
                     type="button"
-                    onClick={() => setQuantity(q => Math.min(10, q + 1))}
+                    disabled={isSelectedUnavailable || quantity >= maxSelectableQty}
+                    onClick={() => setQuantity(q => Math.min(Math.max(1, maxSelectableQty), q + 1))}
                     aria-label="زيادة الكمية"
-                    className="w-10 h-11 flex items-center justify-center hover:text-[color:var(--sf-gold)] cursor-pointer"
+                    className="w-10 h-11 flex items-center justify-center hover:text-[color:var(--sf-gold)] cursor-pointer disabled:opacity-40"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -446,14 +491,17 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
 
                 <button
                   type="button"
+                  disabled={isSelectedUnavailable}
                   onClick={handleAdd}
-                  className="flex-1 h-11 px-4 text-xs sm:text-sm font-bold text-[color:var(--sf-on-accent)] flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer"
+                  className="flex-1 h-11 px-4 text-xs sm:text-sm font-bold text-[color:var(--sf-on-accent)] flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     backgroundColor: 'var(--sf-gold)',
                     borderRadius: 'var(--sf-radius-btn)'
                   }}
                 >
-                  {justAdded ? (
+                  {isSelectedUnavailable ? (
+                    <span>{tr.unavailableBtn}</span>
+                  ) : justAdded ? (
                     <>
                       <Check className="w-4 h-4" />
                       <span>تمت الإضافة للسلة</span>

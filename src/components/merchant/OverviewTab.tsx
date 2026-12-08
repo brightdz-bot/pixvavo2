@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Store, Order, LandingPage, StoreApiConfig } from '../../types';
 import { formatDZD, ALGERIA_WILAYAS } from '../../data/wilayas';
 import { ORDER_STAGE_LABELS } from '../../services/integrations';
+import { collectLowVariantStockAlerts } from '../../utils/variantStock';
 import {
   TrendingUp,
   ShoppingBag,
@@ -20,7 +21,9 @@ import {
   CheckCircle2,
   Save,
   Info,
-  Wallet
+  Wallet,
+  Ban,
+  Award
 } from 'lucide-react';
 
 interface Props {
@@ -28,7 +31,11 @@ interface Props {
   orders: Order[];
   landingPages: LandingPage[];
   apiConfig?: StoreApiConfig | null;
-  onSaveAdSpend?: (adSpendTotal: number, adSpendByPage: Record<string, number>) => Promise<void> | void;
+  onSaveAdSpend?: (
+    adSpendTotal: number,
+    adSpendByPage: Record<string, number>,
+    returnShippingCostDzd?: number
+  ) => Promise<void> | void;
   onSelectOrder: (order: Order) => void;
   onGoToPages: () => void;
   onRestockPage: (pageId: string, addedStock: number) => void;
@@ -36,7 +43,8 @@ interface Props {
 
 type PeriodFilter = 'all' | 'today' | '7d' | '30d';
 type BreakdownTab = 'pages' | 'wilayas';
-type WilayaSortKey = 'orders' | 'retour' | 'delivery' | 'revenue';
+type WilayaSortKey = 'profit' | 'retour' | 'orders' | 'delivery' | 'revenue';
+type PageSortKey = 'profit' | 'retour' | 'orders' | 'revenue';
 
 interface CohortStats {
   total: number;
@@ -167,12 +175,16 @@ export const OverviewTab: React.FC<Props> = ({
   onRestockPage
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('all');
-  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('pages');
-  const [wilayaSort, setWilayaSort] = useState<WilayaSortKey>('orders');
+  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('wilayas');
+  const [wilayaSort, setWilayaSort] = useState<WilayaSortKey>('profit');
+  const [pageSort, setPageSort] = useState<PageSortKey>('profit');
 
   const [draftGeneralAdSpend, setDraftGeneralAdSpend] = useState<number>(apiConfig?.adSpendTotal ?? 0);
   const [draftPageAdSpend, setDraftPageAdSpend] = useState<Record<string, number>>(
     apiConfig?.adSpendByPage ?? {}
+  );
+  const [draftReturnCost, setDraftReturnCost] = useState<number>(
+    apiConfig?.returnShippingCostDzd ?? 350
   );
   const [isSavingAdSpend, setIsSavingAdSpend] = useState(false);
 
@@ -182,7 +194,8 @@ export const OverviewTab: React.FC<Props> = ({
   useEffect(() => {
     setDraftGeneralAdSpend(apiConfig?.adSpendTotal ?? 0);
     setDraftPageAdSpend(apiConfig?.adSpendByPage ?? {});
-  }, [apiConfig?.adSpendTotal, apiConfig?.adSpendByPage]);
+    setDraftReturnCost(apiConfig?.returnShippingCostDzd ?? 350);
+  }, [apiConfig?.adSpendTotal, apiConfig?.adSpendByPage, apiConfig?.returnShippingCostDzd]);
 
   const filteredOrders = useMemo(() => {
     if (period === 'all') return orders;
@@ -210,23 +223,30 @@ export const OverviewTab: React.FC<Props> = ({
     [draftPageAdSpend]
   );
 
+  const returnCostPerParcel = Math.max(0, Number(draftReturnCost) || 0);
+  const totalRetourLoss = storeStats.retourCount * returnCostPerParcel;
   const totalAdSpend = Math.max(0, Number(draftGeneralAdSpend) || 0) + allocatedPageSpend;
-  const netProfit = storeStats.productRevenue - storeStats.cogs - totalAdSpend;
+  const netProfit = storeStats.productRevenue - storeStats.cogs - totalAdSpend - totalRetourLoss;
   const netMarginPct =
     storeStats.productRevenue > 0 ? (netProfit / storeStats.productRevenue) * 100 : 0;
-  const totalInvestment = storeStats.cogs + totalAdSpend;
+  const totalInvestment = storeStats.cogs + totalAdSpend + totalRetourLoss;
   const roiPct = totalInvestment > 0 ? (netProfit / totalInvestment) * 100 : 0;
   const roas = totalAdSpend > 0 ? storeStats.productRevenue / totalAdSpend : 0;
 
   const hasUnsavedAdSpend =
     Math.max(0, Number(draftGeneralAdSpend) || 0) !== (apiConfig?.adSpendTotal ?? 0) ||
+    returnCostPerParcel !== (apiConfig?.returnShippingCostDzd ?? 350) ||
     JSON.stringify(draftPageAdSpend) !== JSON.stringify(apiConfig?.adSpendByPage ?? {});
 
   const handleSaveAdSpendClick = async () => {
     if (!onSaveAdSpend) return;
     setIsSavingAdSpend(true);
     try {
-      await onSaveAdSpend(Math.max(0, Number(draftGeneralAdSpend) || 0), draftPageAdSpend);
+      await onSaveAdSpend(
+        Math.max(0, Number(draftGeneralAdSpend) || 0),
+        draftPageAdSpend,
+        returnCostPerParcel
+      );
     } finally {
       setIsSavingAdSpend(false);
     }
@@ -241,7 +261,8 @@ export const OverviewTab: React.FC<Props> = ({
       );
       const stats = computeCohortStats(pageOrders, landingPages);
       const pageAds = Math.max(0, Number(draftPageAdSpend[page.id]) || 0);
-      const pageProfit = stats.productRevenue - stats.cogs - pageAds;
+      const retourLoss = stats.retourCount * returnCostPerParcel;
+      const pageProfit = stats.productRevenue - stats.cogs - pageAds - retourLoss;
       return {
         id: page.id,
         title: page.title || page.slug,
@@ -249,6 +270,7 @@ export const OverviewTab: React.FC<Props> = ({
         isPublished: page.isPublished,
         stats,
         pageAds,
+        retourLoss,
         netProfit: pageProfit
       };
     });
@@ -259,6 +281,7 @@ export const OverviewTab: React.FC<Props> = ({
     });
     if (unlinkedOrders.length > 0) {
       const stats = computeCohortStats(unlinkedOrders, landingPages);
+      const retourLoss = stats.retourCount * returnCostPerParcel;
       rows.push({
         id: '__unlinked__',
         title: 'طلبات أخرى / غير مرتبطة بصفحة',
@@ -266,14 +289,22 @@ export const OverviewTab: React.FC<Props> = ({
         isPublished: true,
         stats,
         pageAds: 0,
-        netProfit: stats.productRevenue - stats.cogs
+        retourLoss,
+        netProfit: stats.productRevenue - stats.cogs - retourLoss
       });
     }
 
-    return rows.sort((a, b) => b.stats.total - a.stats.total);
-  }, [filteredOrders, landingPages, draftPageAdSpend]);
+    return rows.sort((a, b) => {
+      if (pageSort === 'profit') return b.netProfit - a.netProfit;
+      if (pageSort === 'retour') {
+        return b.stats.retourRate - a.stats.retourRate || b.stats.retourCount - a.stats.retourCount;
+      }
+      if (pageSort === 'revenue') return b.stats.productRevenue - a.stats.productRevenue;
+      return b.stats.total - a.stats.total;
+    });
+  }, [filteredOrders, landingPages, draftPageAdSpend, returnCostPerParcel, pageSort]);
 
-  // Breakdown by Wilaya
+  // Breakdown by Wilaya (with Return Loss & Net Profit)
   const wilayaRows = useMemo(() => {
     const byWilaya = new Map<string, { code: string; name: string; orders: Order[] }>();
     for (const ord of filteredOrders) {
@@ -291,14 +322,31 @@ export const OverviewTab: React.FC<Props> = ({
       }
     }
 
-    const list = Array.from(byWilaya.entries()).map(([id, entry]) => ({
-      id,
-      code: entry.code,
-      name: entry.name,
-      stats: computeCohortStats(entry.orders, landingPages)
-    }));
+    const list = Array.from(byWilaya.entries()).map(([id, entry]) => {
+      const stats = computeCohortStats(entry.orders, landingPages);
+      const retourLoss = stats.retourCount * returnCostPerParcel;
+      const wilayaNetProfit = stats.productRevenue - stats.cogs - retourLoss;
+      const adAdvice: 'exclude' | 'watch' | 'scale' | 'neutral' =
+        stats.confirmedTotal >= 2 && stats.retourRate >= 25
+          ? 'exclude'
+          : stats.confirmedTotal >= 2 && stats.retourRate >= 15
+            ? 'watch'
+            : wilayaNetProfit > 0 && stats.deliveryRate >= 65
+              ? 'scale'
+              : 'neutral';
+      return {
+        id,
+        code: entry.code,
+        name: entry.name,
+        stats,
+        retourLoss,
+        netProfit: wilayaNetProfit,
+        adAdvice
+      };
+    });
 
     return list.sort((a, b) => {
+      if (wilayaSort === 'profit') return b.netProfit - a.netProfit;
       if (wilayaSort === 'retour') {
         return b.stats.retourRate - a.stats.retourRate || b.stats.retourCount - a.stats.retourCount;
       }
@@ -310,11 +358,46 @@ export const OverviewTab: React.FC<Props> = ({
       }
       return b.stats.total - a.stats.total;
     });
-  }, [filteredOrders, landingPages, wilayaSort]);
+  }, [filteredOrders, landingPages, wilayaSort, returnCostPerParcel]);
+
+  const topProfitWilayas = useMemo(
+    () =>
+      [...wilayaRows]
+        .filter(w => w.netProfit > 0)
+        .sort((a, b) => b.netProfit - a.netProfit)
+        .slice(0, 3),
+    [wilayaRows]
+  );
+
+  const highRetourWilayas = useMemo(
+    () =>
+      [...wilayaRows]
+        .filter(w => w.stats.retourRate >= 25 && w.stats.confirmedTotal >= 2)
+        .sort((a, b) => b.stats.retourRate - a.stats.retourRate || b.retourLoss - a.retourLoss)
+        .slice(0, 4),
+    [wilayaRows]
+  );
+
+  const topProfitPage = useMemo(
+    () => [...pageRows].filter(p => p.stats.total > 0).sort((a, b) => b.netProfit - a.netProfit)[0],
+    [pageRows]
+  );
+
+  const highestRetourPage = useMemo(
+    () =>
+      [...pageRows]
+        .filter(p => p.stats.confirmedTotal >= 2 && p.stats.retourRate > 0)
+        .sort((a, b) => b.stats.retourRate - a.stats.retourRate)[0],
+    [pageRows]
+  );
 
   const newOrders = filteredOrders.filter(o => o.status === 'new');
   const shippingOrders = filteredOrders.filter(o => o.status === 'shipping');
   const lowStockPages = landingPages.filter(p => p.stock <= 5);
+  const lowVariantAlerts = useMemo(
+    () => collectLowVariantStockAlerts(landingPages, 3),
+    [landingPages]
+  );
 
   const daysOfWeek = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
   const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -525,10 +608,10 @@ export const OverviewTab: React.FC<Props> = ({
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                مصاريف الإعلانات ومعادلة صافي الربح
+                مصاريف الإعلانات وتكلفة المرتجع ومعادلة صافي الربح
               </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                الربح الصافي = إيراد المنتجات المحصلة ({formatDZD(storeStats.productRevenue)}) − تكلفة السلع ({formatDZD(storeStats.cogs)}) − إجمالي الإعلانات ({formatDZD(totalAdSpend)})
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                الربح الصافي = المبيعات ({formatDZD(storeStats.productRevenue)}) − تكلفة السلع ({formatDZD(storeStats.cogs)}) − الإعلانات ({formatDZD(totalAdSpend)}) − خسارة المرتجعات ({formatDZD(totalRetourLoss)})
               </p>
             </div>
           </div>
@@ -549,19 +632,19 @@ export const OverviewTab: React.FC<Props> = ({
                 {isSavingAdSpend
                   ? 'جارٍ الحفظ...'
                   : hasUnsavedAdSpend
-                    ? 'حفظ مصاريف الإعلانات'
+                    ? 'حفظ المصاريف وتكلفة المرتجع'
                     : 'محفوظ'}
               </span>
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
             <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
               {allocatedPageSpend > 0
-                ? 'مصاريف إعلانات عامة إضافية (دج)'
-                : 'إجمالي مصاريف الإعلانات للمتجر (دج)'}
+                ? 'إعلانات عامة إضافية (دج)'
+                : 'إجمالي مصاريف الإعلانات (دج)'}
             </label>
             <input
               type="number"
@@ -573,24 +656,38 @@ export const OverviewTab: React.FC<Props> = ({
             />
           </div>
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60 text-xs space-y-1">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              تكلفة الشحن الخاسرة لكل مرتجع (دج)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={draftReturnCost}
+              onChange={e => setDraftReturnCost(Math.max(0, Number(e.target.value) || 0))}
+              placeholder="350"
+              className="w-full px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 text-sm font-mono font-bold text-rose-700 dark:text-rose-300"
+            />
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60 text-xs space-y-1 tabular-nums">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-              <span>مصاريف صفحات الهبوط (من الجدول):</span>
-              <span className="font-bold font-mono text-slate-800 dark:text-slate-200">
-                {formatDZD(allocatedPageSpend)}
+              <span>إجمالي الإعلانات المخصوم:</span>
+              <span className="font-bold font-mono text-indigo-600 dark:text-indigo-400">
+                {formatDZD(totalAdSpend)}
               </span>
             </div>
-            <div className="flex items-center justify-between font-bold text-slate-900 dark:text-white">
-              <span>إجمالي الإعلانات المخصوم:</span>
-              <span className="font-mono text-indigo-600 dark:text-indigo-400">
-                {formatDZD(totalAdSpend)}
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+              <span>خسارة المرتجعات ({storeStats.retourCount} طرد):</span>
+              <span className="font-bold font-mono text-rose-600 dark:text-rose-400">
+                -{formatDZD(totalRetourLoss)}
               </span>
             </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-xs space-y-1">
+          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-xs space-y-1 tabular-nums">
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-              <span>تكلفة الطلب المسلّم (CPA فعلي):</span>
+              <span>تكلفة الطلب المسلّم (CPA):</span>
               <span className="font-bold font-mono">
                 {storeStats.deliveredCount > 0 && totalAdSpend > 0
                   ? formatDZD(Math.round(totalAdSpend / storeStats.deliveredCount))
@@ -598,7 +695,7 @@ export const OverviewTab: React.FC<Props> = ({
               </span>
             </div>
             <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-              <span>تكلفة الرسالة / الطلب الوارد:</span>
+              <span>تكلفة الطلب الوارد:</span>
               <span className="font-bold font-mono">
                 {storeStats.total > 0 && totalAdSpend > 0
                   ? formatDZD(Math.round(totalAdSpend / storeStats.total))
@@ -693,22 +790,122 @@ export const OverviewTab: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Breakdown Analytics Tabs: Per Landing Page vs Per Wilaya */}
+      {/* Actionable Ad Spend & Return Intelligence Strip */}
+      {(topProfitWilayas.length > 0 || highRetourWilayas.length > 0 || topProfitPage) && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-black text-emerald-700 dark:text-emerald-400">
+              <Award className="w-4 h-4 shrink-0" />
+              <span>أكثر الولايات ربحاً (يُنصح بزيادة الميزانية)</span>
+            </div>
+            {topProfitWilayas.length === 0 ? (
+              <p className="text-[11px] text-slate-400">بانتظار طلبات مسلّمة لحساب صافي الربح لكل ولاية</p>
+            ) : (
+              <div className="space-y-1.5">
+                {topProfitWilayas.map(w => (
+                  <div
+                    key={w.id}
+                    className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                  >
+                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                      ({w.code}) {w.name}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                      <span className="text-[10px] text-slate-500">
+                        توصيل {formatPct(w.stats.deliveryRate)}
+                      </span>
+                      <span className="font-black text-emerald-600 dark:text-emerald-400">
+                        {formatDZD(w.netProfit)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60 shadow-sm space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-black text-rose-700 dark:text-rose-400">
+              <Ban className="w-4 h-4 shrink-0" />
+              <span>ولايات مرتفعة المرتجع (استبعدها من الإعلانات)</span>
+            </div>
+            {highRetourWilayas.length === 0 ? (
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                ممتاز — لا توجد حالياً ولايات تجاوز مرتجعها 25% في هذه الفترة
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {highRetourWilayas.map(w => (
+                  <div
+                    key={w.id}
+                    className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                  >
+                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                      ({w.code}) {w.name}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] font-black">
+                        مرتجع {formatPct(w.stats.retourRate)}
+                      </span>
+                      <span className="text-[11px] font-bold text-rose-600">
+                        -{formatDZD(w.retourLoss)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-white">
+              <Layers className="w-4 h-4 text-indigo-600 shrink-0" />
+              <span>ملخص ربحية المنتجات</span>
+            </div>
+            <div className="space-y-2 text-xs">
+              {topProfitPage && (
+                <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">
+                      أعلى منتج ربحاً
+                    </div>
+                    <div className="font-bold text-slate-900 dark:text-white truncate">
+                      {topProfitPage.title}
+                    </div>
+                  </div>
+                  <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                    {formatDZD(topProfitPage.netProfit)}
+                  </span>
+                </div>
+              )}
+              {highestRetourPage ? (
+                <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-rose-700 dark:text-rose-400 font-bold">
+                      أعلى منتج مرتجعاً
+                    </div>
+                    <div className="font-bold text-slate-900 dark:text-white truncate">
+                      {highestRetourPage.title}
+                    </div>
+                  </div>
+                  <span className="font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0">
+                    {formatPct(highestRetourPage.stats.retourRate)}
+                  </span>
+                </div>
+              ) : (
+                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-[11px] text-slate-500">
+                  نسبة المرتجعات في منتجاتك مستقرة ضمن المعدل الطبيعي.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Breakdown Analytics Tabs: Per Wilaya vs Per Product / Landing Page */}
       <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setBreakdownTab('pages')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                breakdownTab === 'pages'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>الأرباح والنسب حسب صفحة الهبوط</span>
-            </button>
             <button
               type="button"
               onClick={() => setBreakdownTab('wilayas')}
@@ -719,17 +916,30 @@ export const OverviewTab: React.FC<Props> = ({
               }`}
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>نسب التأكيد والتوصيل حسب الولاية ({wilayaRows.length})</span>
+              <span>الأرباح والمرتجعات حسب الولاية ({wilayaRows.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBreakdownTab('pages')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                breakdownTab === 'pages'
+                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>الأرباح والمرتجعات حسب المنتج ({pageRows.length})</span>
             </button>
           </div>
 
-          {breakdownTab === 'wilayas' && (
-            <div className="flex items-center gap-1.5 text-[11px]">
+          {breakdownTab === 'wilayas' ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="text-slate-500 font-semibold">ترتيب حسب:</span>
               {(
                 [
-                  { id: 'orders', label: 'الأكثر طلباً' },
+                  { id: 'profit', label: 'الأعلى ربحاً' },
                   { id: 'retour', label: 'الأعلى مرتجعاً' },
+                  { id: 'orders', label: 'الأكثر طلباً' },
                   { id: 'delivery', label: 'الأعلى توصيلاً' },
                   { id: 'revenue', label: 'الأعلى مبيعاً' }
                 ] as const
@@ -740,6 +950,31 @@ export const OverviewTab: React.FC<Props> = ({
                   onClick={() => setWilayaSort(s.id)}
                   className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
                     wilayaSort === s.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-slate-500 font-semibold">ترتيب حسب:</span>
+              {(
+                [
+                  { id: 'profit', label: 'الأعلى ربحاً' },
+                  { id: 'retour', label: 'الأعلى مرتجعاً' },
+                  { id: 'orders', label: 'الأكثر طلباً' },
+                  { id: 'revenue', label: 'الأعلى مبيعاً' }
+                ] as const
+              ).map(s => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setPageSort(s.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                    pageSort === s.id
                       ? 'bg-emerald-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                   }`}
@@ -761,6 +996,7 @@ export const OverviewTab: React.FC<Props> = ({
                   <th className="pb-3 font-semibold">التأكيد %</th>
                   <th className="pb-3 font-semibold">التوصيل %</th>
                   <th className="pb-3 font-semibold">المرتجع %</th>
+                  <th className="pb-3 font-semibold">خسارة المرتجع</th>
                   <th className="pb-3 font-semibold">الإيراد (مسلّم)</th>
                   <th className="pb-3 font-semibold">تكلفة البضاعة</th>
                   <th className="pb-3 font-semibold">مصاريف الإعلان (دج)</th>
@@ -784,10 +1020,10 @@ export const OverviewTab: React.FC<Props> = ({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="font-bold text-slate-900 dark:text-white truncate max-w-[190px]">
+                          <div className="font-bold text-slate-900 dark:text-white truncate max-w-[180px]">
                             {row.title}
                           </div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[10px] text-slate-400 tabular-nums">
                             {row.stats.deliveredCount} مسلّم · {row.stats.retourCount} مرتجع
                           </div>
                         </div>
@@ -805,14 +1041,19 @@ export const OverviewTab: React.FC<Props> = ({
                         className={`px-2 py-0.5 rounded-md font-bold ${
                           row.stats.retourRate >= 25
                             ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                            : 'text-slate-600 dark:text-slate-300'
+                            : row.stats.retourRate >= 15
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                              : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {formatPct(row.stats.retourRate)}
                       </span>
                     </td>
-                    <td className="py-3.5 font-bold tabular-nums">{formatDZD(row.stats.productRevenue)}</td>
                     <td className="py-3.5 text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
+                      {row.retourLoss > 0 ? `-${formatDZD(row.retourLoss)}` : '—'}
+                    </td>
+                    <td className="py-3.5 font-bold tabular-nums">{formatDZD(row.stats.productRevenue)}</td>
+                    <td className="py-3.5 text-slate-600 dark:text-slate-300 font-semibold tabular-nums">
                       {formatDZD(row.stats.cogs)}
                     </td>
                     <td className="py-3.5">
@@ -845,7 +1086,7 @@ export const OverviewTab: React.FC<Props> = ({
                 ))}
                 {pageRows.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400">
+                    <td colSpan={10} className="py-8 text-center text-slate-400">
                       لا توجد صفحات هبوط أو طلبات في هذه الفترة
                     </td>
                   </tr>
@@ -859,26 +1100,35 @@ export const OverviewTab: React.FC<Props> = ({
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                   <th className="pb-3 font-semibold">الولاية</th>
-                  <th className="pb-3 font-semibold">إجمالي الطلبات</th>
-                  <th className="pb-3 font-semibold">التفاصيل (مؤكد / مسلّم / مرتجع)</th>
-                  <th className="pb-3 font-semibold">نسبة التأكيد %</th>
-                  <th className="pb-3 font-semibold">نسبة التوصيل %</th>
-                  <th className="pb-3 font-semibold">نسبة المرتجع (Retour %)</th>
-                  <th className="pb-3 font-semibold text-left">المبيعات المحصلة</th>
+                  <th className="pb-3 font-semibold">الطلبات (مؤكد / مسلّم / مرتجع)</th>
+                  <th className="pb-3 font-semibold">التأكيد %</th>
+                  <th className="pb-3 font-semibold">التوصيل %</th>
+                  <th className="pb-3 font-semibold">المرتجع %</th>
+                  <th className="pb-3 font-semibold">خسارة المرتجع</th>
+                  <th className="pb-3 font-semibold">المبيعات المحصلة</th>
+                  <th className="pb-3 font-semibold">توصية الإعلانات</th>
+                  <th className="pb-3 font-semibold text-left">صافي الربح</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {wilayaRows.map(w => (
-                  <tr key={w.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-3.5 font-bold text-slate-900 dark:text-white">
+                  <tr
+                    key={w.id}
+                    className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
+                      w.adAdvice === 'exclude' ? 'bg-rose-50/30 dark:bg-rose-950/10' : ''
+                    }`}
+                  >
+                    <td className="py-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
                       <span className="inline-block ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">
                         {w.code}
                       </span>
                       {w.name}
                     </td>
-                    <td className="py-3.5 font-black tabular-nums">{w.stats.total}</td>
-                    <td className="py-3.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                      {w.stats.confirmedTotal} مؤكد · {w.stats.deliveredCount} مسلّم · {w.stats.retourCount} مرتجع
+                    <td className="py-3.5 tabular-nums">
+                      <span className="font-black text-slate-900 dark:text-white">{w.stats.total}</span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1.5">
+                        ({w.stats.confirmedTotal} مؤكد · {w.stats.deliveredCount} مسلّم · {w.stats.retourCount} مرتجع)
+                      </span>
                     </td>
                     <td className="py-3.5 font-bold text-blue-600 dark:text-blue-400 tabular-nums">
                       {formatPct(w.stats.confirmationRate)}
@@ -899,14 +1149,46 @@ export const OverviewTab: React.FC<Props> = ({
                         {formatPct(w.stats.retourRate)}
                       </span>
                     </td>
-                    <td className="py-3.5 font-black text-left tabular-nums">
+                    <td className="py-3.5 font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                      {w.retourLoss > 0 ? `-${formatDZD(w.retourLoss)}` : '—'}
+                    </td>
+                    <td className="py-3.5 font-bold tabular-nums">
                       {formatDZD(w.stats.productRevenue)}
+                    </td>
+                    <td className="py-3.5 whitespace-nowrap">
+                      {w.adAdvice === 'exclude' && (
+                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
+                          استبعاد من الإعلان
+                        </span>
+                      )}
+                      {w.adAdvice === 'watch' && (
+                        <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                          مراقبة المرتجع
+                        </span>
+                      )}
+                      {w.adAdvice === 'scale' && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          رابحة · توسّع
+                        </span>
+                      )}
+                      {w.adAdvice === 'neutral' && (
+                        <span className="text-[10px] text-slate-400">مستقرة</span>
+                      )}
+                    </td>
+                    <td
+                      className={`py-3.5 font-black text-left tabular-nums ${
+                        w.netProfit >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatDZD(w.netProfit)}
                     </td>
                   </tr>
                 ))}
                 {wilayaRows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                    <td colSpan={9} className="py-8 text-center text-slate-400">
                       لا توجد طلبات مسجلة في هذه الفترة لعرض إحصائيات الولايات
                     </td>
                   </tr>
@@ -976,10 +1258,10 @@ export const OverviewTab: React.FC<Props> = ({
               </button>
             </div>
 
-            {lowStockPages.length === 0 ? (
+            {lowStockPages.length === 0 && lowVariantAlerts.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-400 space-y-1">
                 <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto opacity-70" />
-                <p>جميع صفحات العروض متوفرة بكميات كافية</p>
+                <p>جميع صفحات العروض والمقاسات متوفرة بكميات كافية</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -1011,6 +1293,33 @@ export const OverviewTab: React.FC<Props> = ({
                     </button>
                   </div>
                 ))}
+
+                {lowVariantAlerts.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <div className="text-[10px] font-black text-amber-700 dark:text-amber-400">
+                      مقاسات / ألوان أوشكت على النفاد ({lowVariantAlerts.length})
+                    </div>
+                    {lowVariantAlerts.slice(0, 4).map((va, i) => (
+                      <div
+                        key={`${va.pageId}-${va.variantName}-${va.option}-${i}`}
+                        className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/60 dark:border-amber-900/40"
+                      >
+                        <span className="truncate text-slate-700 dark:text-slate-200 font-semibold">
+                          {va.pageTitle} · <strong>{va.variantName}: {va.option}</strong>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-black tabular-nums shrink-0 ${
+                            va.stock === 0
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200'
+                          }`}
+                        >
+                          {va.stock === 0 ? 'نفد' : `${va.stock}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -34,6 +34,12 @@ import {
   isPlatformDefaultHost,
   extractStoreSubdomainFromLocation
 } from '../utils/urlRouting';
+import {
+  adjustLandingPageVariantStocks,
+  extractOrderBundleQty,
+  extractOrderVariantText,
+  validateVariantStockAvailability
+} from '../utils/variantStock';
 
 export function isUuid(val?: string | null): boolean {
   if (!val || typeof val !== 'string') return false;
@@ -1565,6 +1571,36 @@ class StorageService {
     }
 
     if (this.useSupabase() && supabase && isUuid(params.storeId)) {
+      let supaPageForStock: LandingPage | null = null;
+      let supaBundleQty = 1;
+      if (params.landingPageId && isUuid(params.landingPageId) && params.variantLabel?.trim()) {
+        try {
+          const { data: lpRow } = await supabase
+            .from('landing_pages')
+            .select('*')
+            .eq('id', params.landingPageId)
+            .maybeSingle();
+          if (lpRow) {
+            supaPageForStock = mapDbLandingPage(lpRow);
+            const matchedOffer =
+              supaPageForStock.offers.find(o => o.id === params.offerId) ||
+              supaPageForStock.offers.find(o => o.isDefault) ||
+              supaPageForStock.offers[0];
+            supaBundleQty = Math.max(1, matchedOffer?.quantity || 1);
+            const variantCheck = validateVariantStockAvailability(
+              supaPageForStock,
+              params.variantLabel,
+              supaBundleQty
+            );
+            if (!variantCheck.ok) {
+              return { success: false, error: variantCheck.error };
+            }
+          }
+        } catch {
+          // non-fatal precheck fallback
+        }
+      }
+
       const { data, error } = await supabase.rpc('place_order', {
         p_store_id: params.storeId,
         p_customer_name: cleanCustomerName,
@@ -1583,6 +1619,28 @@ class StorageService {
       if (error) {
         console.error('Supabase place_order RPC error:', error);
         return { success: false, error: error.message };
+      }
+
+      // Deduct independent per-variant stock in landing_pages.integrations JSONB
+      if (supaPageForStock && params.variantLabel?.trim()) {
+        const { updatedPage, changed } = adjustLandingPageVariantStocks(
+          supaPageForStock,
+          params.variantLabel,
+          -supaBundleQty
+        );
+        if (changed) {
+          try {
+            await supabase
+              .from('landing_pages')
+              .update({
+                integrations: updatedPage.integrations,
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', supaPageForStock.id);
+          } catch {
+            // best-effort for anon clients under strict RLS
+          }
+        }
       }
 
       let createdOrder: Order = {
@@ -1679,9 +1737,26 @@ class StorageService {
       if (page.stock < bundleQty) {
         return { success: false, error: `عذراً، الكمية المتوفرة حالياً هي ${page.stock} قطع فقط` };
       }
+      const variantStockCheck = validateVariantStockAvailability(
+        page,
+        params.variantLabel,
+        bundleQty
+      );
+      if (!variantStockCheck.ok) {
+        return { success: false, error: variantStockCheck.error };
+      }
 
-      // Deduct landing page stock
+      // Deduct landing page stock + independent per-variant stock
       page.stock = Math.max(0, page.stock - bundleQty);
+      const { updatedPage, changed: variantStockChanged } = adjustLandingPageVariantStocks(
+        page,
+        params.variantLabel,
+        -bundleQty
+      );
+      if (variantStockChanged) {
+        page.variants = updatedPage.variants;
+        page.integrations = updatedPage.integrations;
+      }
       page.updatedAt = new Date().toISOString();
       localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(pages));
 
@@ -1816,6 +1891,33 @@ class StorageService {
     }
 
     if (this.useSupabase() && supabase && isUuid(orderId)) {
+      // Snapshot prior order status & variant text so we can auto-restore / re-deduct per-variant stock
+      let priorOrderSnapshot: {
+        status: OrderStatus;
+        landingPageId?: string;
+        bundleLabel?: string;
+        notes?: string;
+        items?: Order['items'];
+      } | null = null;
+      try {
+        const { data: priorRow } = await supabase
+          .from('orders')
+          .select('status, landing_page_id, bundle_label, notes, items')
+          .eq('id', orderId)
+          .maybeSingle();
+        if (priorRow) {
+          priorOrderSnapshot = {
+            status: priorRow.status as OrderStatus,
+            landingPageId: priorRow.landing_page_id || undefined,
+            bundleLabel: priorRow.bundle_label || undefined,
+            notes: priorRow.notes || undefined,
+            items: Array.isArray(priorRow.items) ? priorRow.items : []
+          };
+        }
+      } catch {
+        // non-fatal
+      }
+
       const { error } = await supabase.rpc('update_order_status', {
         p_order_id: orderId,
         p_new_status: newStatus,
@@ -1849,6 +1951,59 @@ class StorageService {
       if (!savedOrder || savedOrder.status !== newStatus) {
         return { success: false, error: 'لم يتم تحديث الحالة في قاعدة البيانات' };
       }
+
+      // Restore or re-deduct independent per-variant stock on cancel / un-cancel
+      if (
+        priorOrderSnapshot &&
+        priorOrderSnapshot.landingPageId &&
+        isUuid(priorOrderSnapshot.landingPageId)
+      ) {
+        const deltaSign =
+          priorOrderSnapshot.status !== 'cancelled' && newStatus === 'cancelled'
+            ? 1
+            : priorOrderSnapshot.status === 'cancelled' && newStatus !== 'cancelled'
+            ? -1
+            : 0;
+        if (deltaSign !== 0) {
+          const variantText = extractOrderVariantText({
+            items: priorOrderSnapshot.items || [],
+            bundleLabel: priorOrderSnapshot.bundleLabel,
+            notes: priorOrderSnapshot.notes
+          });
+          if (variantText) {
+            try {
+              const { data: lpRow } = await supabase
+                .from('landing_pages')
+                .select('*')
+                .eq('id', priorOrderSnapshot.landingPageId)
+                .maybeSingle();
+              if (lpRow) {
+                const lp = mapDbLandingPage(lpRow);
+                const qty = extractOrderBundleQty({
+                  bundleLabel: priorOrderSnapshot.bundleLabel,
+                  items: priorOrderSnapshot.items || []
+                });
+                const { updatedPage, changed } = adjustLandingPageVariantStocks(
+                  lp,
+                  variantText,
+                  deltaSign * qty
+                );
+                if (changed) {
+                  await supabase
+                    .from('landing_pages')
+                    .update({
+                      integrations: updatedPage.integrations,
+                      updated_at: new Date().toISOString()
+                    })
+                    .eq('id', lp.id);
+                }
+              }
+            } catch {
+              // non-fatal
+            }
+          }
+        }
+      }
       return { success: true };
     }
 
@@ -1860,12 +2015,22 @@ class StorageService {
       const pages = this.getLocalLandingPages();
       const page = pages.find(p => p.id === order.landingPageId);
       if (page) {
-        const match = order.bundleLabel?.match(/الكمية:\s*(\d+)/);
-        const qty = match ? parseInt(match[1], 10) : 1;
+        const qty = extractOrderBundleQty(order);
+        const variantText = extractOrderVariantText(order);
+        let delta = 0;
         if (order.status !== 'cancelled' && newStatus === 'cancelled') {
           page.stock += qty;
+          delta = qty;
         } else if (order.status === 'cancelled' && newStatus !== 'cancelled') {
           page.stock = Math.max(0, page.stock - qty);
+          delta = -qty;
+        }
+        if (delta !== 0 && variantText) {
+          const { updatedPage, changed } = adjustLandingPageVariantStocks(page, variantText, delta);
+          if (changed) {
+            page.variants = updatedPage.variants;
+            page.integrations = updatedPage.integrations;
+          }
         }
         localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(pages));
       }
