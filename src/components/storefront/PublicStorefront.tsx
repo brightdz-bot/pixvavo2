@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
-import { Store, LandingPage, OrderStatus } from '../../types';
+import { Store, LandingPage, OrderStatus, StorefrontLocale } from '../../types';
 import {
   HEADING_FONTS,
   BODY_FONTS,
@@ -18,6 +18,11 @@ import {
 import { formatDZD } from '../../data/wilayas';
 import { applyBrowserBranding } from '../../services/branding';
 import { buildLandingPagePath, normalizeSlug } from '../../utils/urlRouting';
+import {
+  STOREFRONT_STRINGS,
+  getSavedStorefrontLocale,
+  saveStorefrontLocale
+} from '../../utils/storefrontI18n';
 import { SmartImage } from '../common/SmartImage';
 import { resolveLocalWebpVariant } from '../../data/defaultAssets';
 import type { StorefrontCartItem } from './StorefrontCartDrawer';
@@ -112,6 +117,15 @@ export const PublicStorefront: React.FC<Props> = ({
     tiktok: string;
     facebook: string;
   }>({ instagram: '', tiktok: '', facebook: '' });
+
+  // Bilingual AR / FR Storefront Locale
+  const [locale, setLocale] = useState<StorefrontLocale>(() => getSavedStorefrontLocale());
+  const tr = STOREFRONT_STRINGS[locale];
+  const isLtr = locale === 'fr';
+  const handleChangeLocale = (next: StorefrontLocale) => {
+    setLocale(next);
+    saveStorefrontLocale(next);
+  };
 
   // Catalog discovery state
   const [search, setSearch] = useState('');
@@ -797,7 +811,7 @@ export const PublicStorefront: React.FC<Props> = ({
   return (
     <div
       key="catalog-view"
-      dir="rtl"
+      dir={isLtr ? 'ltr' : 'rtl'}
       className={`min-h-screen w-full max-w-full overflow-x-clip bg-[var(--sf-ink)] text-[color:var(--sf-ivory)] flex flex-col sf-storefront ${sfThemeClass} sf-style-${storefrontStyle}`}
       style={sfVars}
     >
@@ -806,7 +820,7 @@ export const PublicStorefront: React.FC<Props> = ({
         className="text-[color:var(--sf-on-accent)] text-[11px] sm:text-xs py-2 px-4 text-center font-semibold tracking-wide"
         style={{ backgroundColor: 'var(--sf-gold)' }}
       >
-        {store.announcementText || 'توصيل سريع لكافة الـ 58 ولاية · الدفع بعد المعاينة والإستلام'}
+        {store.announcementText || tr.announcementDefault}
       </div>
 
       {/* Clean 3-Zone Sticky Storefront Header */}
@@ -820,7 +834,7 @@ export const PublicStorefront: React.FC<Props> = ({
               setSelectedCat('الكل');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-3 min-w-0 cursor-pointer text-right shrink-0"
+            className={`flex items-center gap-3 min-w-0 cursor-pointer ${isLtr ? 'text-left' : 'text-right'} shrink-0`}
           >
             <div
               className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center text-[color:var(--sf-on-accent)] font-black text-sm shrink-0 border border-[color:var(--sf-line)]"
@@ -862,7 +876,7 @@ export const PublicStorefront: React.FC<Props> = ({
                 }}
                 className="hover:text-[color:var(--sf-ivory)] transition-colors whitespace-nowrap cursor-pointer"
               >
-                المميز
+                {tr.sortFeatured}
               </button>
             )}
             <button
@@ -870,40 +884,72 @@ export const PublicStorefront: React.FC<Props> = ({
               onClick={() => scrollToSection('catalog-collection')}
               className="hover:text-[color:var(--sf-ivory)] transition-colors whitespace-nowrap cursor-pointer"
             >
-              المجموعات
+              {tr.featuredCollection}
             </button>
             <button
               type="button"
               onClick={() => scrollToSection('store-guarantees')}
               className="hover:text-[color:var(--sf-ivory)] transition-colors whitespace-nowrap cursor-pointer"
             >
-              ضماناتنا
+              {isLtr ? 'Garanties' : 'ضماناتنا'}
             </button>
             <button
               type="button"
               onClick={() => setTrackOpen(true)}
               className="hover:text-[color:var(--sf-ivory)] transition-colors whitespace-nowrap cursor-pointer"
             >
-              تتبع طلبك
+              {tr.trackOrder}
             </button>
           </nav>
 
-          {/* Zone 3: Primary Action (Cart Bag) + Mobile Track Button */}
+          {/* Zone 3: Language Switcher + Primary Action (Cart Bag) + Mobile Track Button */}
           <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Language"
+              className="inline-flex items-center p-0.5 border border-[color:var(--sf-line)] bg-[var(--sf-panel)] text-[11px] font-bold shrink-0"
+              style={{ borderRadius: 'var(--sf-radius-btn)' }}
+            >
+              <button
+                type="button"
+                onClick={() => handleChangeLocale('ar')}
+                className="px-2 py-1 transition-colors cursor-pointer whitespace-nowrap"
+                style={{
+                  borderRadius: 'calc(var(--sf-radius-btn) - 2px)',
+                  backgroundColor: locale === 'ar' ? 'var(--sf-gold)' : 'transparent',
+                  color: locale === 'ar' ? 'var(--sf-on-accent)' : 'var(--sf-mute)'
+                }}
+              >
+                AR
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeLocale('fr')}
+                className="px-2 py-1 transition-colors cursor-pointer whitespace-nowrap"
+                style={{
+                  borderRadius: 'calc(var(--sf-radius-btn) - 2px)',
+                  backgroundColor: locale === 'fr' ? 'var(--sf-gold)' : 'transparent',
+                  color: locale === 'fr' ? 'var(--sf-on-accent)' : 'var(--sf-mute)'
+                }}
+              >
+                FR
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setTrackOpen(true)}
-              aria-label="تتبع طلبك"
+              aria-label={tr.trackOrder}
               className="md:hidden px-3 py-2 text-xs font-semibold text-[color:var(--sf-mute)] hover:text-[color:var(--sf-ivory)] border border-[color:var(--sf-line)] transition-colors whitespace-nowrap cursor-pointer"
               style={{ borderRadius: 'var(--sf-radius-btn)' }}
             >
-              تتبع طلبك
+              {tr.trackOrder}
             </button>
 
             <button
               type="button"
               onClick={() => setCartOpen(true)}
-              aria-label="سلة المشتريات"
+              aria-label={tr.cartTitle}
               className="relative px-4 py-2 text-xs font-bold flex items-center gap-2 whitespace-nowrap cursor-pointer transition-all hover:opacity-95 active:scale-[0.97]"
               style={{
                 backgroundColor: cartCount > 0 ? 'var(--sf-gold)' : 'var(--sf-panel)',
@@ -913,7 +959,7 @@ export const PublicStorefront: React.FC<Props> = ({
               }}
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>السلة</span>
+              <span>{tr.cartTitle}</span>
               <span
                 className="tabular-nums text-[11px] font-black px-1.5 py-0.5 rounded-full min-w-[20px] text-center"
                 style={{
@@ -996,8 +1042,8 @@ export const PublicStorefront: React.FC<Props> = ({
                       borderRadius: 'var(--sf-radius-btn)'
                     }}
                   >
-                    <span>اطلب المنتج الآن</span>
-                    <ArrowLeft className="w-4 h-4" />
+                    <span>{tr.orderNow}</span>
+                    <ArrowLeft className={`w-4 h-4 ${isLtr ? 'rotate-180' : ''}`} />
                   </button>
 
                   <button
@@ -1009,12 +1055,12 @@ export const PublicStorefront: React.FC<Props> = ({
                     {recentlyAddedId === heroPage.id ? (
                       <>
                         <Check className="w-4 h-4" style={{ color: 'var(--sf-gold)' }} />
-                        <span>أُضيف للسلة</span>
+                        <span>{isLtr ? 'Ajouté' : 'أُضيف للسلة'}</span>
                       </>
                     ) : (
                       <>
                         <ShoppingBag className="w-4 h-4" />
-                        <span>أضف للسلة</span>
+                        <span>{tr.addToCart}</span>
                       </>
                     )}
                   </button>
@@ -1081,12 +1127,12 @@ export const PublicStorefront: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={e => openQuickView(heroPage, e)}
-                    aria-label="معاينة سريعة"
+                    aria-label={tr.quickView}
                     className="absolute bottom-4 left-4 px-3.5 py-2 bg-[var(--sf-ink)]/85 backdrop-blur-md border border-[color:var(--sf-line-strong)] text-[color:var(--sf-ivory)] hover:border-[color:var(--sf-gold)] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                     style={{ borderRadius: 'var(--sf-radius-btn)' }}
                   >
                     <Eye className="w-3.5 h-3.5" style={{ color: 'var(--sf-gold)' }} />
-                    <span>معاينة سريعة</span>
+                    <span>{tr.quickView}</span>
                   </button>
                 </div>
               </div>
@@ -1105,7 +1151,7 @@ export const PublicStorefront: React.FC<Props> = ({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[color:var(--sf-ivory)]">
-                {selectedCat === 'الكل' ? 'المجموعة الكاملة' : selectedCat}
+                {selectedCat === 'الكل' ? tr.featuredCollection : selectedCat}
               </h2>
               {store.description && !showHero && (
                 <p className="text-xs text-[color:var(--sf-mute)] mt-1 max-w-xl">
@@ -1114,7 +1160,7 @@ export const PublicStorefront: React.FC<Props> = ({
               )}
             </div>
             <span className="text-xs font-medium text-[color:var(--sf-mute)] tabular-nums">
-              {filteredPages.length} {filteredPages.length === 1 ? 'منتج' : 'منتجات'}
+              {tr.productsCount(filteredPages.length)}
             </span>
           </div>
 
@@ -1135,7 +1181,7 @@ export const PublicStorefront: React.FC<Props> = ({
                         : 'border-transparent text-[color:var(--sf-mute)] hover:text-[color:var(--sf-ivory)]'
                     }`}
                   >
-                    {cat}
+                    {cat === 'الكل' ? tr.allCategories : cat}
                   </button>
                 );
               })}
@@ -1144,38 +1190,52 @@ export const PublicStorefront: React.FC<Props> = ({
             {/* Sort Selector + Search Input */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
               <div className="relative flex items-center">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[color:var(--sf-mute)] absolute right-3 pointer-events-none" />
+                <SlidersHorizontal
+                  className={`w-3.5 h-3.5 text-[color:var(--sf-mute)] absolute ${
+                    isLtr ? 'left-3' : 'right-3'
+                  } pointer-events-none`}
+                />
                 <select
-                  aria-label="ترتيب المنتجات"
+                  aria-label="Sort"
                   value={sortBy}
                   onChange={e => setSortBy(e.target.value as CatalogSort)}
-                  className="w-full sm:w-auto pr-9 pl-4 py-2.5 border border-[color:var(--sf-line)] bg-[var(--sf-panel)] text-[color:var(--sf-ivory)] text-xs font-semibold focus:outline-none focus:border-[color:var(--sf-gold)] cursor-pointer"
+                  className={`w-full sm:w-auto ${
+                    isLtr ? 'pl-9 pr-4' : 'pr-9 pl-4'
+                  } py-2.5 border border-[color:var(--sf-line)] bg-[var(--sf-panel)] text-[color:var(--sf-ivory)] text-xs font-semibold focus:outline-none focus:border-[color:var(--sf-gold)] cursor-pointer`}
                   style={{ borderRadius: 'var(--sf-radius-btn)' }}
                 >
-                  <option value="featured">ترتيب: المميز</option>
-                  <option value="newest">الأحدث</option>
-                  <option value="price_asc">السعر: من الأقل للأعلى</option>
-                  <option value="price_desc">السعر: من الأعلى للأقل</option>
-                  <option value="discount">الأعلى تخفيضاً</option>
+                  <option value="featured">{tr.sortFeatured}</option>
+                  <option value="newest">{tr.sortNewest}</option>
+                  <option value="price_asc">{tr.sortPriceAsc}</option>
+                  <option value="price_desc">{tr.sortPriceDesc}</option>
+                  <option value="discount">{tr.sortDiscount}</option>
                 </select>
               </div>
 
               <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-[color:var(--sf-mute)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search
+                  className={`w-4 h-4 text-[color:var(--sf-mute)] absolute ${
+                    isLtr ? 'left-3.5' : 'right-3.5'
+                  } top-1/2 -translate-y-1/2 pointer-events-none`}
+                />
                 <input
                   type="text"
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  placeholder="ابحث عن منتج..."
-                  className="w-full pr-10 pl-9 py-2.5 border border-[color:var(--sf-line)] bg-[var(--sf-panel)] text-[color:var(--sf-ivory)] placeholder:text-[color:var(--sf-mute)] text-xs focus:outline-none focus:border-[color:var(--sf-gold)] transition-colors"
+                  placeholder={tr.searchProductsPlaceholder}
+                  className={`w-full ${
+                    isLtr ? 'pl-10 pr-9' : 'pr-10 pl-9'
+                  } py-2.5 border border-[color:var(--sf-line)] bg-[var(--sf-panel)] text-[color:var(--sf-ivory)] placeholder:text-[color:var(--sf-mute)] text-xs focus:outline-none focus:border-[color:var(--sf-gold)] transition-colors`}
                   style={{ borderRadius: 'var(--sf-radius-btn)' }}
                 />
                 {search && (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
-                    aria-label="مسح البحث"
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--sf-mute)] hover:text-[color:var(--sf-ivory)] cursor-pointer"
+                    aria-label="Clear search"
+                    className={`absolute ${
+                      isLtr ? 'right-3' : 'left-3'
+                    } top-1/2 -translate-y-1/2 text-[color:var(--sf-mute)] hover:text-[color:var(--sf-ivory)] cursor-pointer`}
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1300,7 +1360,7 @@ export const PublicStorefront: React.FC<Props> = ({
                         style={{ borderRadius: 'var(--sf-radius-btn)' }}
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>معاينة سريعة</span>
+                        <span>{tr.quickView}</span>
                       </button>
 
                       <button
@@ -1316,12 +1376,12 @@ export const PublicStorefront: React.FC<Props> = ({
                         {isJustAdded ? (
                           <>
                             <Check className="w-3.5 h-3.5" />
-                            <span>أُضيف للسلة</span>
+                            <span>{isLtr ? 'Ajouté' : 'أُضيف للسلة'}</span>
                           </>
                         ) : (
                           <>
                             <ShoppingBag className="w-3.5 h-3.5" />
-                            <span>+ السلة</span>
+                            <span>+ {tr.cartTitle}</span>
                           </>
                         )}
                       </button>
@@ -1385,35 +1445,16 @@ export const PublicStorefront: React.FC<Props> = ({
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8 lg:gap-12">
-            <div className="space-y-2.5">
-              <Truck className="w-5 h-5" style={{ color: 'var(--sf-gold)' }} />
-              <h3 className="text-base font-bold text-[color:var(--sf-ivory)]">
-                توصيل سريع لـ 58 ولاية
-              </h3>
-              <p className="text-xs text-[color:var(--sf-mute)] leading-relaxed">
-                نوفر التوصيل المباشر لباب المنزل أو لأقرب مكتب شحن في جميع ولايات الجزائر مع تتبع مستمر للطلبية.
-              </p>
-            </div>
-
-            <div className="space-y-2.5">
-              <ShieldCheck className="w-5 h-5" style={{ color: 'var(--sf-gold)' }} />
-              <h3 className="text-base font-bold text-[color:var(--sf-ivory)]">
-                المعاينة قبل الدفع
-              </h3>
-              <p className="text-xs text-[color:var(--sf-mute)] leading-relaxed">
-                اطمئن تماماً عند الطلب؛ يمكنك معاينة منتجك والتأكد من مطابقته وجودته قبل تسليم المبلغ للموزّع.
-              </p>
-            </div>
-
-            <div className="space-y-2.5">
-              <RefreshCw className="w-5 h-5" style={{ color: 'var(--sf-gold)' }} />
-              <h3 className="text-base font-bold text-[color:var(--sf-ivory)]">
-                ضمان الاستبدال وخدمة الزبائن
-              </h3>
-              <p className="text-xs text-[color:var(--sf-mute)] leading-relaxed">
-                فريقنا متاح لمرافقتك وتأكيد مقاسك واختياراتك، مع إمكانية الاستبدال السلس في حال وجود أي ملاحظة.
-              </p>
-            </div>
+            {tr.guarantees.map((g, idx) => {
+              const IconComp = [Truck, ShieldCheck, RefreshCw][idx] || ShieldCheck;
+              return (
+                <div key={g.title} className="space-y-2.5">
+                  <IconComp className="w-5 h-5" style={{ color: 'var(--sf-gold)' }} />
+                  <h3 className="text-base font-bold text-[color:var(--sf-ivory)]">{g.title}</h3>
+                  <p className="text-xs text-[color:var(--sf-mute)] leading-relaxed">{g.desc}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -1546,8 +1587,8 @@ export const PublicStorefront: React.FC<Props> = ({
           </div>
 
           <div className="mt-10 pt-6 border-t border-[color:var(--sf-line)] flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-[color:var(--sf-mute)]">
-            <span>© {new Date().getFullYear()} {store.name} · جميع الحقوق محفوظة</span>
-            <span>الدفع عند الاستلام · توصيل لـ 58 ولاية</span>
+            <span>{tr.rightsReserved(new Date().getFullYear(), store.name)}</span>
+            <span>{tr.announcementDefault}</span>
           </div>
         </div>
       </footer>
@@ -1571,7 +1612,7 @@ export const PublicStorefront: React.FC<Props> = ({
             className="text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 underline underline-offset-4"
             style={{ color: 'var(--sf-gold)' }}
           >
-            عرض السلة
+            {tr.cartTitle}
           </button>
         </div>
       )}
@@ -1581,6 +1622,7 @@ export const PublicStorefront: React.FC<Props> = ({
         <Suspense fallback={null}>
           <StorefrontQuickViewModal
             page={quickViewPage}
+            locale={locale}
             isLoadingDetails={isLoadingQuickView}
             onClose={() => setQuickViewPage(null)}
             onAddToCart={item => handleAddToCart(item, false)}

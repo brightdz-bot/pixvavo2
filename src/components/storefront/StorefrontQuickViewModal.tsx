@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { LandingPage } from '../../types';
+import { LandingPage, ProductVariant, StorefrontLocale } from '../../types';
 import { formatDZD } from '../../data/wilayas';
+import { parseProductVideo } from '../../utils/videoMedia';
+import { STOREFRONT_STRINGS, getSavedStorefrontLocale } from '../../utils/storefrontI18n';
 import { SmartImage } from '../common/SmartImage';
 import {
   X,
@@ -12,12 +14,15 @@ import {
   ImageOff,
   Loader2,
   ShieldCheck,
-  Truck
+  Truck,
+  Play,
+  Image as ImageIcon
 } from 'lucide-react';
 import type { StorefrontCartItem } from './StorefrontCartDrawer';
 
 interface Props {
   page: LandingPage;
+  locale?: StorefrontLocale;
   isLoadingDetails?: boolean;
   onClose: () => void;
   onAddToCart: (item: StorefrontCartItem) => void;
@@ -26,15 +31,29 @@ interface Props {
 
 export const StorefrontQuickViewModal: React.FC<Props> = ({
   page,
+  locale: propLocale,
   isLoadingDetails = false,
   onClose,
   onAddToCart,
   onOpenFullPage
 }) => {
+  const activeLocale: StorefrontLocale = propLocale || getSavedStorefrontLocale();
+  const tr = STOREFRONT_STRINGS[activeLocale];
+  const isLtr = activeLocale === 'fr';
+
+  const parsedVideo = useMemo(
+    () => parseProductVideo(page.integrations?.productVideoUrl),
+    [page.integrations?.productVideoUrl]
+  );
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+
   const gallery = useMemo(() => {
-    const imgs = [page.mainImage, ...(page.galleryImages || [])].filter(Boolean);
-    return Array.from(new Set(imgs)).slice(0, 5);
-  }, [page.mainImage, page.galleryImages]);
+    const baseImgs = [page.mainImage, ...(page.galleryImages || [])].filter(Boolean);
+    const variantImgs = (page.variants || []).flatMap(v =>
+      Object.values(v.optionImages || {}).filter(Boolean)
+    );
+    return Array.from(new Set([...baseImgs, ...variantImgs])).slice(0, 8);
+  }, [page.mainImage, page.galleryImages, page.variants]);
 
   const offers = useMemo(() => (Array.isArray(page.offers) ? page.offers : []), [page.offers]);
   const defaultOffer = offers.find(o => o.isDefault) || offers[0];
@@ -46,6 +65,7 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
   const [justAdded, setJustAdded] = useState(false);
 
   useEffect(() => {
+    setIsPlayingVideo(false);
     setActiveImage(gallery[0] || '');
   }, [page.id, gallery]);
 
@@ -63,6 +83,15 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
     });
     setSelectedVariants(init);
   }, [page.id, page.variants]);
+
+  const handlePickVariant = (variant: ProductVariant, opt: string) => {
+    setSelectedVariants(prev => ({ ...prev, [variant.name]: opt }));
+    const linkedImg = variant.optionImages?.[opt];
+    if (linkedImg) {
+      setIsPlayingVideo(false);
+      setActiveImage(linkedImg);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -138,44 +167,79 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
               className="relative aspect-[4/5] w-full overflow-hidden bg-[var(--sf-panel-2)] border border-[color:var(--sf-line)]"
               style={{ borderRadius: 'var(--sf-radius-card)' }}
             >
-              {savingsPercent > 0 && (
-                <span
-                  className="absolute top-3 right-3 z-10 px-2.5 py-1 text-[11px] font-bold text-[color:var(--sf-on-accent)] tabular-nums"
-                  style={{ backgroundColor: 'var(--sf-gold)', borderRadius: 'var(--sf-radius-btn)' }}
-                >
-                  خصم {savingsPercent}%
-                </span>
-              )}
-              {activeImage ? (
-                <SmartImage
-                  src={activeImage}
-                  alt={page.title}
-                  eager
-                  priority="high"
-                  sizes="(max-width: 768px) 100vw, 45vw"
-                  fallback={
+              {isPlayingVideo && parsedVideo ? (
+                <div className="w-full h-full bg-black relative">
+                  {parsedVideo.kind === 'direct' ? (
+                    <video
+                      src={parsedVideo.src}
+                      controls
+                      autoPlay
+                      playsInline
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <iframe
+                      src={parsedVideo.embedUrl}
+                      title={page.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayingVideo(false)}
+                    className="absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-black/75 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>{tr.backToPhotos}</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {savingsPercent > 0 && (
+                    <span
+                      className="absolute top-3 right-3 z-10 px-2.5 py-1 text-[11px] font-bold text-[color:var(--sf-on-accent)] tabular-nums"
+                      style={{ backgroundColor: 'var(--sf-gold)', borderRadius: 'var(--sf-radius-btn)' }}
+                    >
+                      -{savingsPercent}%
+                    </span>
+                  )}
+                  {activeImage ? (
+                    <SmartImage
+                      src={activeImage}
+                      alt={page.title}
+                      eager
+                      priority="high"
+                      sizes="(max-width: 768px) 100vw, 45vw"
+                      fallback={
+                        <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-mute)]">
+                          <ImageOff className="w-10 h-10" />
+                        </div>
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
                     <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-mute)]">
                       <ImageOff className="w-10 h-10" />
                     </div>
-                  }
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-mute)]">
-                  <ImageOff className="w-10 h-10" />
-                </div>
+                  )}
+                </>
               )}
             </div>
 
-            {gallery.length > 1 && (
+            {(gallery.length > 1 || parsedVideo) && (
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {gallery.map((imgUrl, idx) => {
-                  const isSelected = activeImage === imgUrl;
+                  const isSelected = !isPlayingVideo && activeImage === imgUrl;
                   return (
                     <button
                       key={`qv-thumb-${idx}`}
                       type="button"
-                      onClick={() => setActiveImage(imgUrl)}
+                      onClick={() => {
+                        setIsPlayingVideo(false);
+                        setActiveImage(imgUrl);
+                      }}
                       className={`relative w-14 h-16 overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
                         isSelected ? 'opacity-100' : 'opacity-65 hover:opacity-100'
                       }`}
@@ -193,6 +257,22 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                     </button>
                   );
                 })}
+                {parsedVideo && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPlayingVideo(true)}
+                    className="w-14 h-16 border-2 flex flex-col items-center justify-center gap-1 text-[10px] font-bold cursor-pointer shrink-0"
+                    style={{
+                      borderColor: isPlayingVideo ? 'var(--sf-gold)' : 'var(--sf-line)',
+                      backgroundColor: isPlayingVideo ? 'var(--sf-gold)' : 'var(--sf-panel-2)',
+                      color: isPlayingVideo ? 'var(--sf-on-accent)' : 'var(--sf-ivory)',
+                      borderRadius: 'var(--sf-radius-btn)'
+                    }}
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>{tr.videoLabel}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -297,14 +377,14 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                         <div className="flex flex-wrap gap-1.5">
                           {v.options.map(opt => {
                             const selected = (selectedVariants[v.name] || v.options[0]) === opt;
+                            const optImg = v.optionImages?.[opt];
+                            const optColor = v.optionColors?.[opt];
                             return (
                               <button
                                 key={opt}
                                 type="button"
-                                onClick={() =>
-                                  setSelectedVariants(prev => ({ ...prev, [v.name]: opt }))
-                                }
-                                className="px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer"
+                                onClick={() => handlePickVariant(v, opt)}
+                                className="px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5"
                                 style={{
                                   borderRadius: 'var(--sf-radius-btn)',
                                   borderColor: selected ? 'var(--sf-gold)' : 'var(--sf-line)',
@@ -312,7 +392,21 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                                   color: selected ? 'var(--sf-on-accent)' : 'var(--sf-ivory)'
                                 }}
                               >
-                                {opt}
+                                {optColor && (
+                                  <span
+                                    className="w-3 h-3 rounded-full border border-black/25 shrink-0"
+                                    style={{ backgroundColor: optColor }}
+                                  />
+                                )}
+                                {optImg && (
+                                  <img
+                                    src={optImg}
+                                    alt={opt}
+                                    referrerPolicy="no-referrer"
+                                    className="w-4 h-4 rounded-sm object-cover shrink-0"
+                                  />
+                                )}
+                                <span>{opt}</span>
                               </button>
                             );
                           })}
@@ -367,7 +461,9 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                   ) : (
                     <>
                       <ShoppingBag className="w-4 h-4" />
-                      <span>أضف للسلة — {formatDZD(unitPrice * quantity)}</span>
+                      <span>
+                        {tr.addToCart} — {formatDZD(unitPrice * quantity)}
+                      </span>
                     </>
                   )}
                 </button>
@@ -382,18 +478,18 @@ export const StorefrontQuickViewModal: React.FC<Props> = ({
                 className="w-full h-11 px-4 border border-[color:var(--sf-line-strong)] hover:border-[color:var(--sf-gold)] text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 style={{ borderRadius: 'var(--sf-radius-btn)' }}
               >
-                <span>عرض صفحة المنتج والطلب السريع</span>
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{isLtr ? 'Voir la fiche produit & commander' : 'عرض صفحة المنتج والطلب السريع'}</span>
+                <ArrowLeft className={`w-3.5 h-3.5 ${isLtr ? 'rotate-180' : ''}`} />
               </button>
 
               <div className="flex items-center justify-between text-[11px] text-[color:var(--sf-mute)] pt-1">
                 <span className="flex items-center gap-1.5">
                   <Truck className="w-3.5 h-3.5" style={{ color: 'var(--sf-gold)' }} />
-                  <span>توصيل سريع لـ 58 ولاية</span>
+                  <span>{tr.guarantees[0].title}</span>
                 </span>
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--sf-gold)' }} />
-                  <span>الدفع بعد المعاينة</span>
+                  <span>{tr.guarantees[1].title}</span>
                 </span>
               </div>
             </div>

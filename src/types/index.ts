@@ -83,6 +83,8 @@ export interface ProductVariant {
   id: string;
   name: string; // e.g. المقاس أو اللون
   options: string[]; // e.g. ["S", "M", "L", "XL"] أو ["أسود", "أبيض"]
+  optionImages?: Record<string, string>; // رابط صورة لكل خيار (يتبدل تلقائياً في المعرض)
+  optionColors?: Record<string, string>; // كود لون اختياري (Hex) لإظهار دائرة اللون
 }
 
 export interface Product {
@@ -249,6 +251,21 @@ export interface LandingPageFaq {
   answer: string;
 }
 
+export type StorefrontLocale = 'ar' | 'fr';
+
+export interface SocialProofEntry {
+  id: string;
+  name: string;
+  wilaya: string;
+  timeAgo: string;
+}
+
+export interface SocialProofConfig {
+  enabled?: boolean;
+  delaySeconds?: number;
+  customEntries?: SocialProofEntry[];
+}
+
 export interface LandingPageIntegrations {
   pixelId?: string;
   tiktokPixelId?: string;
@@ -275,6 +292,9 @@ export interface LandingPageIntegrations {
   heroElementOrder?: LandingPageHeroBlockKey[];
   pageSectionOrder?: LandingPageBandKey[];
   textAlignments?: LandingPageTextAlignments;
+  productVideoUrl?: string;
+  socialProof?: SocialProofConfig;
+  enableFrenchSwitch?: boolean;
 }
 
 export interface LandingPage {

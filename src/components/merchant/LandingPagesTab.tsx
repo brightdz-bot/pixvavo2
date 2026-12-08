@@ -6,9 +6,11 @@ import {
   LandingPageTheme,
   ProductVariant,
   LandingPageReview,
-  LandingPageFaq
+  LandingPageFaq,
+  SocialProofEntry
 } from '../../types';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS, formatDZD } from '../../data/wilayas';
+import { parseProductVideo } from '../../utils/videoMedia';
 import {
   findLandingTemplate,
   resolveLandingLayoutStyle,
@@ -66,8 +68,32 @@ import {
   X,
   Move,
   GripVertical,
-  LayoutTemplate
+  LayoutTemplate,
+  Video,
+  Play,
+  Bell,
+  Languages
 } from 'lucide-react';
+
+const VARIANT_SWATCH_PRESETS = [
+  '#111827',
+  '#ffffff',
+  '#b45309',
+  '#d4af37',
+  '#dc2626',
+  '#059669',
+  '#2563eb',
+  '#7c3aed',
+  '#db2777',
+  '#64748b'
+];
+
+const STARTER_SOCIAL_PROOF: Array<{ name: string; wilaya: string; timeAgo: string }> = [
+  { name: 'أمين', wilaya: 'الجزائر', timeAgo: 'منذ 7 دقائق' },
+  { name: 'سارة', wilaya: 'وهران', timeAgo: 'منذ 14 دقيقة' },
+  { name: 'يوسف', wilaya: 'قسنطينة', timeAgo: 'منذ 23 دقيقة' },
+  { name: 'مريم', wilaya: 'سطيف', timeAgo: 'منذ 38 دقيقة' }
+];
 
 const ImageRepositionModal = React.lazy(() =>
   import('../common/ImageRepositionModal').then(m => ({ default: m.ImageRepositionModal }))
@@ -212,6 +238,8 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [draggedDetailIdx, setDraggedDetailIdx] = useState<number | null>(null);
   const [dragOverDetailIdx, setDragOverDetailIdx] = useState<number | null>(null);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [previewShowVideo, setPreviewShowVideo] = useState(false);
+  const [editingVariantMediaKey, setEditingVariantMediaKey] = useState<string | null>(null);
   const [templatePickerMode, setTemplatePickerMode] = useState<'create' | 'switch' | null>(null);
 
   const isEditorOpen = Boolean(editingPage);
@@ -224,6 +252,8 @@ export const LandingPagesTab: React.FC<Props> = ({
 
   useEffect(() => {
     setPreviewImageUrl(null);
+    setPreviewShowVideo(false);
+    setEditingVariantMediaKey(null);
   }, [editingPageId]);
 
   const openQuickPriceEditor = (lp: LandingPage) => {
@@ -711,6 +741,108 @@ export const LandingPagesTab: React.FC<Props> = ({
     });
   };
 
+  const handleSetVariantOptionImage = (vIdx: number, option: string, imageUrl: string) => {
+    if (!editingPage) return;
+    const next = (editingPage.variants || []).map((v, i) => {
+      if (i !== vIdx) return v;
+      const map = { ...(v.optionImages || {}) };
+      if (imageUrl.trim()) {
+        map[option] = imageUrl.trim();
+      } else {
+        delete map[option];
+      }
+      return { ...v, optionImages: map };
+    });
+    setEditingPage({ ...editingPage, variants: next });
+    if (imageUrl.trim()) {
+      setPreviewImageUrl(imageUrl.trim());
+      setPreviewShowVideo(false);
+    }
+  };
+
+  const handleSetVariantOptionColor = (vIdx: number, option: string, colorHex: string) => {
+    if (!editingPage) return;
+    const next = (editingPage.variants || []).map((v, i) => {
+      if (i !== vIdx) return v;
+      const map = { ...(v.optionColors || {}) };
+      if (colorHex.trim()) {
+        map[option] = colorHex.trim();
+      } else {
+        delete map[option];
+      }
+      return { ...v, optionColors: map };
+    });
+    setEditingPage({ ...editingPage, variants: next });
+  };
+
+  const handleAddSocialProofEntry = () => {
+    if (!editingPage) return;
+    const sp = editingPage.integrations.socialProof || {};
+    const list = sp.customEntries || [];
+    const nextEntry: SocialProofEntry = {
+      id: 'sp_' + Math.random().toString(36).substring(2, 7),
+      name: '',
+      wilaya: 'الجزائر',
+      timeAgo: 'منذ 10 دقائق'
+    };
+    setEditingPage({
+      ...editingPage,
+      integrations: {
+        ...editingPage.integrations,
+        socialProof: { ...sp, enabled: true, customEntries: [...list, nextEntry] }
+      }
+    });
+  };
+
+  const handleLoadStarterSocialProof = () => {
+    if (!editingPage) return;
+    const sp = editingPage.integrations.socialProof || {};
+    setEditingPage({
+      ...editingPage,
+      integrations: {
+        ...editingPage.integrations,
+        socialProof: {
+          ...sp,
+          enabled: true,
+          customEntries: STARTER_SOCIAL_PROOF.map((item, idx) => ({
+            id: `sp_init_${idx}_${Date.now()}`,
+            ...item
+          }))
+        }
+      }
+    });
+  };
+
+  const handleUpdateSocialProofEntry = (
+    idx: number,
+    field: keyof SocialProofEntry,
+    value: string
+  ) => {
+    if (!editingPage) return;
+    const sp = editingPage.integrations.socialProof || {};
+    const next = (sp.customEntries || []).map((e, i) => (i === idx ? { ...e, [field]: value } : e));
+    setEditingPage({
+      ...editingPage,
+      integrations: {
+        ...editingPage.integrations,
+        socialProof: { ...sp, customEntries: next }
+      }
+    });
+  };
+
+  const handleRemoveSocialProofEntry = (idx: number) => {
+    if (!editingPage) return;
+    const sp = editingPage.integrations.socialProof || {};
+    const next = (sp.customEntries || []).filter((_, i) => i !== idx);
+    setEditingPage({
+      ...editingPage,
+      integrations: {
+        ...editingPage.integrations,
+        socialProof: { ...sp, customEntries: next }
+      }
+    });
+  };
+
   const handleSubmitEditor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPage) return;
@@ -731,11 +863,33 @@ export const LandingPagesTab: React.FC<Props> = ({
 
     setIsSaving(true);
     const cleanVariants = (editingPage.variants || [])
-      .map(v => ({
-        ...v,
-        name: v.name.trim(),
-        options: (v.options || []).map(o => o.trim()).filter(Boolean)
-      }))
+      .map(v => {
+        const cleanOpts = (v.options || []).map(o => o.trim()).filter(Boolean);
+        const optSet = new Set(cleanOpts);
+        const cleanOptionImages: Record<string, string> = {};
+        if (v.optionImages) {
+          for (const [k, url] of Object.entries(v.optionImages)) {
+            if (optSet.has(k) && String(url || '').trim()) {
+              cleanOptionImages[k] = String(url).trim();
+            }
+          }
+        }
+        const cleanOptionColors: Record<string, string> = {};
+        if (v.optionColors) {
+          for (const [k, hex] of Object.entries(v.optionColors)) {
+            if (optSet.has(k) && String(hex || '').trim()) {
+              cleanOptionColors[k] = String(hex).trim();
+            }
+          }
+        }
+        return {
+          ...v,
+          name: v.name.trim(),
+          options: cleanOpts,
+          optionImages: Object.keys(cleanOptionImages).length > 0 ? cleanOptionImages : undefined,
+          optionColors: Object.keys(cleanOptionColors).length > 0 ? cleanOptionColors : undefined
+        };
+      })
       .filter(v => v.name && v.options.length > 0);
     const cleanReviews = (editingPage.reviews || [])
       .map(r => ({
@@ -1386,6 +1540,85 @@ export const LandingPagesTab: React.FC<Props> = ({
                   );
                 })}
               </div>
+
+              {/* Optional Product Video in Gallery */}
+              {(() => {
+                const videoRaw = editingPage.integrations.productVideoUrl || '';
+                const parsedVid = parseProductVideo(videoRaw);
+                return (
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-bold flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
+                        <Video className="w-4 h-4 text-emerald-600" />
+                        <span>فيديو للمنتج داخل المعرض (اختياري)</span>
+                      </label>
+                      {videoRaw.trim() && (
+                        <span
+                          className={`text-[11px] font-bold ${
+                            parsedVid
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {parsedVid
+                            ? `جاهز للعرض (${parsedVid.label})`
+                            : 'يرجى إدخال رابط YouTube أو TikTok أو Vimeo أو MP4 صالح'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="url"
+                        dir="ltr"
+                        value={videoRaw}
+                        onChange={e =>
+                          setEditingPage({
+                            ...editingPage,
+                            integrations: {
+                              ...editingPage.integrations,
+                              productVideoUrl: e.target.value
+                            }
+                          })
+                        }
+                        placeholder="https://youtube.com/shorts/... أو رابط TikTok / MP4"
+                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
+                      />
+                      {parsedVid && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewShowVideo(prev => !prev)}
+                          className="px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>{previewShowVideo ? 'عرض الصور' : 'معاينة الفيديو'}</span>
+                        </button>
+                      )}
+                      {videoRaw.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPage({
+                              ...editingPage,
+                              integrations: {
+                                ...editingPage.integrations,
+                                productVideoUrl: ''
+                              }
+                            });
+                            setPreviewShowVideo(false);
+                          }}
+                          className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-500 cursor-pointer"
+                          title="إزالة الفيديو"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      يظهر زر تشغيل «فيديو» بجانب الصور المصغرة في المعرض، ويمكن للزبون تشغيله مباشرة دون مغادرة صفحة الهبوط.
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* 2b. Optional Full-Width Product Showcase Images Below Order Form */}
@@ -1801,22 +2034,208 @@ export const LandingPagesTab: React.FC<Props> = ({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {v.options.map((opt, optIdx) => (
-                          <span
-                            key={`${opt}-${optIdx}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
-                          >
-                            <span>{opt}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveVariantOption(vIdx, optIdx)}
-                              className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        ))}
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          {v.options.map((opt, optIdx) => {
+                            const mediaKey = `${v.id}::${opt}`;
+                            const linkedImg = v.optionImages?.[opt];
+                            const linkedColor = v.optionColors?.[opt];
+                            const isEditingMedia = editingVariantMediaKey === mediaKey;
+                            return (
+                              <div
+                                key={`${opt}-${optIdx}`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border text-xs font-bold transition-colors ${
+                                  isEditingMedia
+                                    ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                                    : 'border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {linkedColor && (
+                                  <span
+                                    className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                    style={{ backgroundColor: linkedColor }}
+                                  />
+                                )}
+                                {linkedImg && (
+                                  <img
+                                    src={linkedImg}
+                                    alt={opt}
+                                    referrerPolicy="no-referrer"
+                                    className="w-4 h-4 rounded object-cover border border-slate-200 shrink-0"
+                                  />
+                                )}
+                                <span>{opt}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingVariantMediaKey(isEditingMedia ? null : mediaKey)
+                                  }
+                                  title="ربط صورة أو لون بهذا الخيار"
+                                  className={`p-0.5 rounded transition-colors cursor-pointer ${
+                                    linkedImg || linkedColor || isEditingMedia
+                                      ? 'text-emerald-600'
+                                      : 'text-slate-400 hover:text-emerald-600'
+                                  }`}
+                                >
+                                  <ImageIcon className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveVariantOption(vIdx, optIdx)}
+                                  className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Inline Image & Color Linker for Selected Variant Option */}
+                        {(() => {
+                          const activeOpt = v.options.find(
+                            opt => editingVariantMediaKey === `${v.id}::${opt}`
+                          );
+                          if (!activeOpt) return null;
+                          const allSelectableImages = Array.from(
+                            new Set(
+                              [editingPage.mainImage, ...(editingPage.galleryImages || [])].filter(
+                                Boolean
+                              )
+                            )
+                          );
+                          const currentImg = v.optionImages?.[activeOpt] || '';
+                          const currentColor = v.optionColors?.[activeOpt] || '';
+                          return (
+                            <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                  ربط صورة ولون بالخيار: «{activeOpt}» (تتبدل صورة المنتج تلقائياً عند اختياره)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingVariantMediaKey(null)}
+                                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {/* Quick Pick from Product Gallery */}
+                              <div className="space-y-1">
+                                <span className="text-[10px] font-bold text-slate-500">
+                                  اختر من صور المعرض الحالية:
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {allSelectableImages.map((imgUrl, gIdx) => {
+                                    const picked = currentImg === imgUrl;
+                                    return (
+                                      <button
+                                        key={`v-pick-${gIdx}`}
+                                        type="button"
+                                        onClick={() =>
+                                          handleSetVariantOptionImage(
+                                            vIdx,
+                                            activeOpt,
+                                            picked ? '' : imgUrl
+                                          )
+                                        }
+                                        className={`w-11 h-11 rounded-lg overflow-hidden border-2 cursor-pointer transition-all ${
+                                          picked
+                                            ? 'border-emerald-600 ring-2 ring-emerald-500/30'
+                                            : 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
+                                        }`}
+                                      >
+                                        <img
+                                          src={imgUrl}
+                                          alt={`صورة ${gIdx + 1}`}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover"
+                                        />
+                                      </button>
+                                    );
+                                  })}
+
+                                  <label className="px-2.5 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 hover:border-emerald-500 text-[10px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1 cursor-pointer">
+                                    <Upload className="w-3 h-3" />
+                                    <span>رفع صورة خاصة</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={e =>
+                                        handleImageFileUpload(
+                                          e,
+                                          url => handleSetVariantOptionImage(vIdx, activeOpt, url),
+                                          {
+                                            title: `صورة الخيار: ${activeOpt}`,
+                                            defaultAspect: '4:5',
+                                            maxOutputSize: 1080
+                                          }
+                                        )
+                                      }
+                                    />
+                                  </label>
+
+                                  {currentImg && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSetVariantOptionImage(vIdx, activeOpt, '')}
+                                      className="text-[10px] font-bold text-rose-500 hover:underline px-1.5 cursor-pointer"
+                                    >
+                                      إلغاء الربط
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Optional Color Dot Swatch */}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                                <span className="text-[10px] font-bold text-slate-500 ml-1">
+                                  دائرة اللون (اختياري):
+                                </span>
+                                {VARIANT_SWATCH_PRESETS.map(hex => (
+                                  <button
+                                    key={hex}
+                                    type="button"
+                                    onClick={() =>
+                                      handleSetVariantOptionColor(
+                                        vIdx,
+                                        activeOpt,
+                                        currentColor === hex ? '' : hex
+                                      )
+                                    }
+                                    className={`w-5 h-5 rounded-full border cursor-pointer transition-transform ${
+                                      currentColor === hex
+                                        ? 'ring-2 ring-emerald-500 scale-110 border-emerald-600'
+                                        : 'border-slate-300 dark:border-slate-600'
+                                    }`}
+                                    style={{ backgroundColor: hex }}
+                                    title={hex}
+                                  />
+                                ))}
+                                <input
+                                  type="color"
+                                  value={currentColor || '#111827'}
+                                  onChange={e =>
+                                    handleSetVariantOptionColor(vIdx, activeOpt, e.target.value)
+                                  }
+                                  className="w-6 h-5 rounded border border-slate-300 dark:border-slate-600 cursor-pointer"
+                                  title="لون مخصص"
+                                />
+                                {currentColor && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetVariantOptionColor(vIdx, activeOpt, '')}
+                                    className="text-[10px] font-bold text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  >
+                                    مسح
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -2751,6 +3170,170 @@ export const LandingPagesTab: React.FC<Props> = ({
               </div>
             </div>
 
+            {/* 5b. Live Social Proof Notifications & Bilingual AR/FR Switcher */}
+            {(() => {
+              const sp = editingPage.integrations.socialProof || {};
+              const spEntries = sp.customEntries || [];
+              const frenchEnabled = editingPage.integrations.enableFrenchSwitch !== false;
+              return (
+                <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold flex items-center gap-2">
+                        <Bell className="w-4 h-4 text-emerald-600" />
+                        <span>إشعارات المبيعات الحية (Social Proof) واللغة (AR / FR)</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        فعّل زر التبديل بين العربية والفرنسية وإشعارات الطلبات الهادئة لزيادة ثقة الزبائن.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* AR / FR Switch Toggle */}
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Languages className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          زر التبديل بين العربية والفرنسية (AR / FR)
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          يتيح للزبائن تصفح الصفحة والطلب بالفرنسية مع أسماء الولايات بالفرنسية.
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={frenchEnabled}
+                      onClick={() =>
+                        setEditingPage({
+                          ...editingPage,
+                          integrations: {
+                            ...editingPage.integrations,
+                            enableFrenchSwitch: !frenchEnabled
+                          }
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
+                        frenchEnabled
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {frenchEnabled ? 'مُفعّل' : 'متوقف'}
+                    </button>
+                  </div>
+
+                  {/* Live Social Proof Popup Toggle */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          إشعارات الطلبات الحية أسفل الشاشة
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          تظهر بهدوء بعد 10 ثوانٍ من تصفح الزبون دون إزعاج، وتستخدم الطلبات الحقيقية الحديثة مع الإدخالات أدناه.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(sp.enabled)}
+                        onClick={() =>
+                          setEditingPage({
+                            ...editingPage,
+                            integrations: {
+                              ...editingPage.integrations,
+                              socialProof: { ...sp, enabled: !sp.enabled }
+                            }
+                          })
+                        }
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
+                          sp.enabled
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {sp.enabled ? 'مُفعّل' : 'متوقف'}
+                      </button>
+                    </div>
+
+                    {sp.enabled && (
+                      <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-700">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                            إدخالات إضافية عند بداية الإطلاق ({spEntries.length})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {spEntries.length === 0 && (
+                              <button
+                                type="button"
+                                onClick={handleLoadStarterSocialProof}
+                                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                              >
+                                إضافة أمثلة جزائرية
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleAddSocialProofEntry}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>إضافة إشعار</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {spEntries.map((entry, idx) => (
+                          <div key={entry.id} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <input
+                              type="text"
+                              value={entry.name}
+                              onChange={e => handleUpdateSocialProofEntry(idx, 'name', e.target.value)}
+                              placeholder="الاسم الأول (مثال: أمين)"
+                              className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs"
+                            />
+                            <select
+                              value={entry.wilaya}
+                              onChange={e => handleUpdateSocialProofEntry(idx, 'wilaya', e.target.value)}
+                              className="sm:col-span-4 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs"
+                            >
+                              {ALGERIA_WILAYAS.map(w => (
+                                <option key={w.id} value={w.nameAr}>
+                                  {w.code} - {w.nameAr}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="sm:col-span-4 flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={entry.timeAgo}
+                                onChange={e =>
+                                  handleUpdateSocialProofEntry(idx, 'timeAgo', e.target.value)
+                                }
+                                placeholder="منذ 12 دقيقة"
+                                className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSocialProofEntry(idx)}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg cursor-pointer"
+                                title="حذف"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex items-center justify-end gap-3">
               <button
                 type="button"
@@ -2827,12 +3410,22 @@ export const LandingPagesTab: React.FC<Props> = ({
                     />
                     <span>المتجر</span>
                   </div>
-                  <span
-                    className="px-2.5 py-1 rounded-full text-white font-bold text-[10px]"
-                    style={{ backgroundColor: t.primaryColor }}
-                  >
-                    اطلب الآن
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {editingPage.integrations.enableFrenchSwitch !== false && (
+                      <span
+                        className="px-1.5 py-0.5 rounded border text-[9px] font-bold tracking-wide opacity-80"
+                        style={{ borderColor: t.borderColor }}
+                      >
+                        AR | FR
+                      </span>
+                    )}
+                    <span
+                      className="px-2.5 py-1 rounded-full text-white font-bold text-[10px]"
+                      style={{ backgroundColor: t.primaryColor }}
+                    >
+                      اطلب الآن
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -2840,8 +3433,13 @@ export const LandingPagesTab: React.FC<Props> = ({
                 const previewGallery = Array.from(
                   new Set([editingPage.mainImage, ...(editingPage.galleryImages || [])].filter(Boolean))
                 ).slice(0, 5);
+                const variantLinkedImages = (editingPage.variants || []).flatMap(v =>
+                  Object.values(v.optionImages || {}).filter(Boolean)
+                );
                 const activePreviewImage =
-                  previewImageUrl && previewGallery.includes(previewImageUrl)
+                  previewImageUrl &&
+                  (previewGallery.includes(previewImageUrl) ||
+                    variantLinkedImages.includes(previewImageUrl))
                     ? previewImageUrl
                     : editingPage.mainImage || previewGallery[0] || DEFAULT_ASSETS.towelHolderMain;
                 const activeIdx = Math.max(0, previewGallery.indexOf(activePreviewImage));
@@ -2864,17 +3462,26 @@ export const LandingPagesTab: React.FC<Props> = ({
                 const bandOrder = resolvePageBandOrder(editingPage);
                 const formCfg = resolveOrderFormConfig(editingPage);
 
-                const renderPreviewGallery = () => (
-                  <div className={isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 ? 'flex gap-2 items-stretch' : 'space-y-2.5'}>
-                    {isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 && (
+                const renderPreviewGallery = () => {
+                    const parsedPreviewVideo = parseProductVideo(
+                      editingPage.integrations.productVideoUrl
+                    );
+                    const isVideoActiveInPreview = Boolean(parsedPreviewVideo && previewShowVideo);
+
+                    return (
+                  <div className={isEditorial && showBlock('galleryThumbnails') && (previewGallery.length > 1 || parsedPreviewVideo) ? 'flex gap-2 items-stretch' : 'space-y-2.5'}>
+                    {isEditorial && showBlock('galleryThumbnails') && (previewGallery.length > 1 || parsedPreviewVideo) && (
                       <div className="w-12 flex flex-col gap-1.5 shrink-0">
                         {previewGallery.map((imgUrl, idx) => {
-                          const isSelected = activePreviewImage === imgUrl;
+                          const isSelected = !isVideoActiveInPreview && activePreviewImage === imgUrl;
                           return (
                             <button
                               key={`ed-prev-thumb-${idx}`}
                               type="button"
-                              onClick={() => setPreviewImageUrl(imgUrl)}
+                              onClick={() => {
+                                setPreviewShowVideo(false);
+                                setPreviewImageUrl(imgUrl);
+                              }}
                               className="w-12 h-12 rounded-sm overflow-hidden border-2 cursor-pointer"
                               style={{
                                 borderColor: isSelected ? t.primaryColor : t.borderColor,
@@ -2890,6 +3497,21 @@ export const LandingPagesTab: React.FC<Props> = ({
                             </button>
                           );
                         })}
+                        {parsedPreviewVideo && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewShowVideo(true)}
+                            className="w-12 h-12 rounded-sm border-2 flex flex-col items-center justify-center gap-0.5 text-[9px] font-bold cursor-pointer"
+                            style={{
+                              borderColor: isVideoActiveInPreview ? t.primaryColor : t.borderColor,
+                              backgroundColor: t.softTintColor,
+                              color: t.primaryColor
+                            }}
+                          >
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                            <span>فيديو</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -2903,42 +3525,68 @@ export const LandingPagesTab: React.FC<Props> = ({
                       }`}
                       style={{ borderColor: t.borderColor }}
                     >
-                      {showBlock('badge') && editingPage.badgeText && !isVisualStory && (
-                        <span
-                          className={`absolute top-2.5 right-2.5 z-10 text-white text-[10px] font-bold px-2.5 py-1 flex items-center gap-1 ${
-                            isEditorial ? 'rounded-sm' : 'rounded-full'
-                          }`}
-                          style={{ backgroundColor: t.accentColor }}
-                        >
-                          <Flame className="w-3 h-3" />
-                          <span>{editingPage.badgeText}</span>
-                        </span>
-                      )}
-                      <img
-                        src={activePreviewImage}
-                        alt="Preview"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      {previewGallery.length > 1 && (
-                        <span
-                          className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-bold tabular-nums backdrop-blur-sm"
-                          dir="ltr"
-                        >
-                          {activeIdx + 1} / {previewGallery.length}
-                        </span>
+                      {isVideoActiveInPreview && parsedPreviewVideo ? (
+                        <div className="w-full h-full bg-black relative">
+                          {parsedPreviewVideo.kind === 'direct' ? (
+                            <video
+                              src={parsedPreviewVideo.src}
+                              controls
+                              playsInline
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <iframe
+                              src={parsedPreviewVideo.embedUrl}
+                              title="معاينة فيديو المنتج"
+                              className="w-full h-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          {showBlock('badge') && editingPage.badgeText && !isVisualStory && (
+                            <span
+                              className={`absolute top-2.5 right-2.5 z-10 text-white text-[10px] font-bold px-2.5 py-1 flex items-center gap-1 ${
+                                isEditorial ? 'rounded-sm' : 'rounded-full'
+                              }`}
+                              style={{ backgroundColor: t.accentColor }}
+                            >
+                              <Flame className="w-3 h-3" />
+                              <span>{editingPage.badgeText}</span>
+                            </span>
+                          )}
+                          <img
+                            src={activePreviewImage}
+                            alt="Preview"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          {previewGallery.length > 1 && (
+                            <span
+                              className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/55 text-white text-[10px] font-bold tabular-nums backdrop-blur-sm"
+                              dir="ltr"
+                            >
+                              {activeIdx + 1} / {previewGallery.length}
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
 
-                    {!isEditorial && showBlock('galleryThumbnails') && previewGallery.length > 1 && (
+                    {!isEditorial && showBlock('galleryThumbnails') && (previewGallery.length > 1 || parsedPreviewVideo) && (
                       <div className="flex flex-wrap items-center justify-center gap-1.5">
                         {previewGallery.map((imgUrl, idx) => {
-                          const isSelected = activePreviewImage === imgUrl;
+                          const isSelected = !isVideoActiveInPreview && activePreviewImage === imgUrl;
                           return (
                             <button
                               key={`live-prev-thumb-${idx}`}
                               type="button"
-                              onClick={() => setPreviewImageUrl(imgUrl)}
+                              onClick={() => {
+                                setPreviewShowVideo(false);
+                                setPreviewImageUrl(imgUrl);
+                              }}
                               className={`relative rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
                                 previewGallery.length >= 5
                                   ? 'w-[calc(20%-5px)] h-11'
@@ -2960,10 +3608,26 @@ export const LandingPagesTab: React.FC<Props> = ({
                             </button>
                           );
                         })}
+                        {parsedPreviewVideo && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewShowVideo(true)}
+                            className="w-[calc(25%-5px)] max-w-[72px] h-11 rounded-lg border-2 flex items-center justify-center gap-1 text-[10px] font-bold cursor-pointer shrink-0"
+                            style={{
+                              borderColor: isVideoActiveInPreview ? t.primaryColor : t.borderColor,
+                              backgroundColor: t.softTintColor,
+                              color: t.primaryColor
+                            }}
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>فيديو</span>
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
-                );
+                    );
+                  };
 
                 const renderPreviewHeroBlock = (blockKey: typeof heroOrder[number]) => {
                   switch (blockKey) {
@@ -3075,18 +3739,46 @@ export const LandingPagesTab: React.FC<Props> = ({
                               {(editingPage.variants || []).slice(0, 2).map(v => (
                                 <div key={v.id} className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                   <span className="font-bold opacity-80">{v.name}:</span>
-                                  {v.options.slice(0, 4).map((opt, idx) => (
-                                    <span
-                                      key={opt}
-                                      className="px-2 py-0.5 rounded-md border font-bold"
-                                      style={{
-                                        borderColor: idx === 0 ? t.primaryColor : t.borderColor,
-                                        backgroundColor: idx === 0 ? t.softTintColor : 'transparent'
-                                      }}
-                                    >
-                                      {opt}
-                                    </span>
-                                  ))}
+                                  {v.options.slice(0, 5).map((opt, idx) => {
+                                    const optImg = v.optionImages?.[opt];
+                                    const optColor = v.optionColors?.[opt];
+                                    const isPicked = optImg
+                                      ? activePreviewImage === optImg
+                                      : idx === 0;
+                                    return (
+                                      <button
+                                        key={opt}
+                                        type="button"
+                                        onClick={() => {
+                                          if (optImg) {
+                                            setPreviewShowVideo(false);
+                                            setPreviewImageUrl(optImg);
+                                          }
+                                        }}
+                                        className="px-2 py-0.5 rounded-md border font-bold inline-flex items-center gap-1 cursor-pointer"
+                                        style={{
+                                          borderColor: isPicked ? t.primaryColor : t.borderColor,
+                                          backgroundColor: isPicked ? t.softTintColor : 'transparent'
+                                        }}
+                                      >
+                                        {optColor && (
+                                          <span
+                                            className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                                            style={{ backgroundColor: optColor }}
+                                          />
+                                        )}
+                                        {optImg && (
+                                          <img
+                                            src={optImg}
+                                            alt={opt}
+                                            referrerPolicy="no-referrer"
+                                            className="w-3.5 h-3.5 rounded-sm object-cover shrink-0"
+                                          />
+                                        )}
+                                        <span>{opt}</span>
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               ))}
                             </div>

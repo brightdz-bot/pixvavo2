@@ -6,10 +6,18 @@ import {
   OrderStatus,
   LandingPageSectionKey,
   LandingPageHeroBlockKey,
-  LandingPageBandKey
+  LandingPageBandKey,
+  ProductVariant,
+  StorefrontLocale
 } from '../../types';
 import { resolveLocalWebpVariant } from '../../data/defaultAssets';
 import { ALGERIA_WILAYAS, formatDZD } from '../../data/wilayas';
+import { parseProductVideo } from '../../utils/videoMedia';
+import {
+  STOREFRONT_STRINGS,
+  getSavedStorefrontLocale,
+  saveStorefrontLocale
+} from '../../utils/storefrontI18n';
 import {
   resolveLandingLayoutStyle,
   isLandingSectionVisible,
@@ -85,7 +93,10 @@ import {
   Maximize2,
   RotateCcw,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  Play,
+  Bell,
+  Image as ImageIcon
 } from 'lucide-react';
 
 
@@ -199,10 +210,37 @@ export const LandingPageView: React.FC<Props> = ({
   const offers = page.offers && page.offers.length > 0 ? page.offers : [];
   const defaultOffer = offers.find(o => o.isDefault) || offers[0];
 
+  const frenchSwitchEnabled = page.integrations?.enableFrenchSwitch !== false;
+  const [locale, setLocale] = useState<StorefrontLocale>(() =>
+    page.integrations?.enableFrenchSwitch === false ? 'ar' : getSavedStorefrontLocale()
+  );
+  const tr = STOREFRONT_STRINGS[locale];
+  const isLtr = locale === 'fr';
+
+  const handleChangeLocale = (next: StorefrontLocale) => {
+    setLocale(next);
+    saveStorefrontLocale(next);
+  };
+
+  useEffect(() => {
+    if (!frenchSwitchEnabled && locale !== 'ar') {
+      setLocale('ar');
+    }
+  }, [frenchSwitchEnabled, locale]);
+
+  const parsedProductVideo = useMemo(
+    () => parseProductVideo(page.integrations?.productVideoUrl),
+    [page.integrations?.productVideoUrl]
+  );
+  const [isPlayingVideo, setIsPlayingVideo] = useState(false);
+
   const allGallery = useMemo(() => {
-    const imgs = [page.mainImage, ...(page.galleryImages || [])].filter(Boolean);
-    return Array.from(new Set(imgs)).slice(0, 5);
-  }, [page.mainImage, page.galleryImages]);
+    const baseImgs = [page.mainImage, ...(page.galleryImages || [])].filter(Boolean);
+    const variantImgs = (page.variants || []).flatMap(v =>
+      Object.values(v.optionImages || {}).filter(Boolean)
+    );
+    return Array.from(new Set([...baseImgs, ...variantImgs])).slice(0, 8);
+  }, [page.mainImage, page.galleryImages, page.variants]);
 
   const [activeImage, setActiveImage] = useState<string>(page.mainImage || allGallery[0] || '');
   const [imgError, setImgError] = useState(false);
@@ -233,6 +271,7 @@ export const LandingPageView: React.FC<Props> = ({
   const selectGalleryIndex = (targetIdx: number) => {
     if (allGallery.length === 0) return;
     const normalized = ((targetIdx % allGallery.length) + allGallery.length) % allGallery.length;
+    setIsPlayingVideo(false);
     setActiveImage(allGallery[normalized]);
     setImgError(false);
     setLightboxZoom(1);
@@ -312,6 +351,16 @@ export const LandingPageView: React.FC<Props> = ({
     });
     return init;
   });
+
+  const handleSelectVariantOption = (variant: ProductVariant, opt: string) => {
+    setSelectedVariants(prev => ({ ...prev, [variant.name]: opt }));
+    const linkedImg = variant.optionImages?.[opt];
+    if (linkedImg) {
+      setIsPlayingVideo(false);
+      setImgError(false);
+      setActiveImage(linkedImg);
+    }
+  };
 
   // Order Form Fields, Delivery Mode, Block Ordering & Text Alignment Config
   const orderFormCfg = useMemo(() => resolveOrderFormConfig(page), [page]);
@@ -508,6 +557,7 @@ export const LandingPageView: React.FC<Props> = ({
   // Sync on page switch
   useEffect(() => {
     captureMetaAttributionCookies();
+    setIsPlayingVideo(false);
     setActiveImage(page.mainImage || allGallery[0] || '');
     setImgError(false);
     const def = page.offers.find(o => o.isDefault) || page.offers[0];
@@ -1827,9 +1877,93 @@ export const LandingPageView: React.FC<Props> = ({
     showFaqSection ||
     (isVisualStory && showOffersSection);
 
-  // Reusable Media Gallery Showcase (adapts framing & thumbnail rail per layout style)
+  // Subtle Live Social Proof Toast State (respects >=10s dwell, dismissible, never an arrival popup)
+  const socialProofCfg = page.integrations?.socialProof;
+  const socialProofEntries = useMemo(() => {
+    if (!socialProofCfg?.enabled) return [];
+    const list: Array<{ id: string; name: string; wilaya: string; timeAgo: string }> = [];
+    try {
+      const localOrders = storage.getLocalOrders(store.id) || [];
+      const recentValid = localOrders
+        .filter(o => o && o.status !== 'cancelled' && (!o.landingPageId || o.landingPageId === page.id))
+        .slice(0, 5);
+      recentValid.forEach(o => {
+        const firstName = (o.customerName || '').trim().split(/\s+/)[0] || '';
+        if (!firstName || firstName === 'زبون') return;
+        const mins = Math.max(2, Math.round((Date.now() - new Date(o.createdAt).getTime()) / 60000));
+        const timeAgo =
+          mins < 60
+            ? locale === 'fr'
+              ? `il y a ${mins} min`
+              : `منذ ${mins} دقيقة`
+            : mins < 1440
+            ? locale === 'fr'
+              ? `il y a ${Math.floor(mins / 60)} h`
+              : `منذ ${Math.floor(mins / 60)} ساعة`
+            : locale === 'fr'
+            ? 'récemment'
+            : 'مؤخراً';
+        const wObj = ALGERIA_WILAYAS.find(w => w.id === o.wilayaId || w.nameAr === o.wilayaName);
+        const wLabel = wObj ? (locale === 'fr' ? wObj.nameFr : wObj.nameAr) : o.wilayaName || '';
+        if (wLabel) {
+          list.push({ id: `real-${o.id}`, name: firstName, wilaya: wLabel, timeAgo });
+        }
+      });
+    } catch {
+      // ignore local order read errors
+    }
+    (socialProofCfg.customEntries || []).forEach(entry => {
+      if (!entry?.name?.trim()) return;
+      const wObj = ALGERIA_WILAYAS.find(w => w.nameAr === entry.wilaya || w.nameFr === entry.wilaya);
+      const wLabel = wObj ? (locale === 'fr' ? wObj.nameFr : wObj.nameAr) : entry.wilaya || '';
+      list.push({
+        id: entry.id,
+        name: entry.name.trim(),
+        wilaya: wLabel,
+        timeAgo: entry.timeAgo?.trim() || (locale === 'fr' ? 'récemment' : 'منذ دقائق')
+      });
+    });
+    return list;
+  }, [socialProofCfg, store.id, page.id, locale]);
+
+  const [socialProofIdx, setSocialProofIdx] = useState(0);
+  const [socialProofVisible, setSocialProofVisible] = useState(false);
+  const [socialProofDismissed, setSocialProofDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!socialProofCfg?.enabled || socialProofEntries.length === 0 || socialProofDismissed) {
+      setSocialProofVisible(false);
+      return;
+    }
+    const initialDelayMs = Math.max(10, socialProofCfg.delaySeconds ?? 10) * 1000;
+    let hideTimer: number | null = null;
+    let cycleTimer: number | null = null;
+
+    const showCycle = () => {
+      setSocialProofVisible(true);
+      hideTimer = window.setTimeout(() => {
+        setSocialProofVisible(false);
+        setSocialProofIdx(prev => (prev + 1) % socialProofEntries.length);
+      }, 5200);
+    };
+
+    const startTimer = window.setTimeout(() => {
+      showCycle();
+      cycleTimer = window.setInterval(showCycle, 18000);
+    }, initialDelayMs);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      if (hideTimer) window.clearTimeout(hideTimer);
+      if (cycleTimer) window.clearInterval(cycleTimer);
+    };
+  }, [socialProofCfg?.enabled, socialProofCfg?.delaySeconds, socialProofEntries.length, socialProofDismissed]);
+
+  // Reusable Media Gallery Showcase (supports product video + variant-linked photos + editorial vertical rail)
   const renderMediaGallery = () => {
-    const useVerticalEditorialRail = isEditorial && showGalleryThumbnails && allGallery.length > 1;
+    const hasMediaThumbnails = allGallery.length > 1 || Boolean(parsedProductVideo);
+    const useVerticalEditorialRail = isEditorial && showGalleryThumbnails && hasMediaThumbnails;
+    const isVideoActive = Boolean(isPlayingVideo && parsedProductVideo);
     const frameHeightClass = isEditorial
       ? 'h-[390px] sm:h-[500px]'
       : isVisualStory
@@ -1840,9 +1974,9 @@ export const LandingPageView: React.FC<Props> = ({
     return (
       <div className={useVerticalEditorialRail ? 'flex flex-col sm:flex-row gap-3 items-stretch' : 'space-y-4'}>
         {useVerticalEditorialRail && (
-          <div className="flex sm:flex-col items-center justify-center sm:justify-start gap-2 order-2 sm:order-1 sm:w-20 shrink-0">
+          <div className="flex sm:flex-col items-center justify-center sm:justify-start gap-2 order-2 sm:order-1 sm:w-20 shrink-0 overflow-x-auto sm:overflow-visible">
             {allGallery.map((imgUrl, idx) => {
-              const isSelected = activeImage === imgUrl;
+              const isSelected = !isVideoActive && activeImage === imgUrl;
               return (
                 <button
                   key={`ed-thumb-${idx}`}
@@ -1871,13 +2005,28 @@ export const LandingPageView: React.FC<Props> = ({
                 </button>
               );
             })}
+            {parsedProductVideo && (
+              <button
+                type="button"
+                onClick={() => setIsPlayingVideo(true)}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-sm border flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer shrink-0 transition-all"
+                style={{
+                  backgroundColor: isVideoActive ? theme.primaryColor : theme.softTintColor,
+                  borderColor: isVideoActive ? theme.primaryColor : theme.borderColor,
+                  color: isVideoActive ? '#ffffff' : theme.primaryColor
+                }}
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>{tr.videoLabel}</span>
+              </button>
+            )}
           </div>
         )}
 
         <div
           tabIndex={0}
           onKeyDown={e => {
-            if (allGallery.length <= 1) return;
+            if (isVideoActive || allGallery.length <= 1) return;
             if (e.key === 'ArrowLeft') {
               e.preventDefault();
               selectGalleryIndex(activeGalleryIndex + 1);
@@ -1887,6 +2036,7 @@ export const LandingPageView: React.FC<Props> = ({
             }
           }}
           onPointerDown={e => {
+            if (isVideoActive) return;
             if ((e.target as HTMLElement).closest('button')) return;
             if (!activeImage || imgError) return;
             gallerySwipeRef.current = {
@@ -1903,6 +2053,7 @@ export const LandingPageView: React.FC<Props> = ({
             }
           }}
           onPointerMove={e => {
+            if (isVideoActive) return;
             const swipe = gallerySwipeRef.current;
             if (!swipe || swipe.pointerId !== e.pointerId) return;
             const dx = e.clientX - swipe.startX;
@@ -1919,6 +2070,7 @@ export const LandingPageView: React.FC<Props> = ({
             }
           }}
           onPointerUp={e => {
+            if (isVideoActive) return;
             const swipe = gallerySwipeRef.current;
             if (!swipe || swipe.pointerId !== e.pointerId) return;
             const dx = e.clientX - swipe.startX;
@@ -1946,7 +2098,9 @@ export const LandingPageView: React.FC<Props> = ({
           className={`group relative overflow-hidden w-full flex-1 ${frameHeightClass} ${frameRadiusClass} ${
             useVerticalEditorialRail ? 'order-1 sm:order-2' : ''
           } flex items-center justify-center select-none focus:outline-none focus:ring-2 focus:ring-emerald-500/60 ${
-            allGallery.length > 1
+            isVideoActive
+              ? 'bg-black'
+              : allGallery.length > 1
               ? isGalleryDragging
                 ? 'cursor-grabbing'
                 : 'cursor-grab'
@@ -1955,115 +2109,160 @@ export const LandingPageView: React.FC<Props> = ({
               : ''
           }`}
           style={{
-            backgroundColor: theme.surfaceColor,
+            backgroundColor: isVideoActive ? '#000000' : theme.surfaceColor,
             borderColor: isEditorial ? theme.borderColor : theme.surfaceColor,
-            touchAction: 'pan-y'
+            touchAction: isVideoActive ? 'auto' : 'pan-y'
           }}
         >
-          {showBadge && page.badgeText && !isVisualStory && !isEditorial && (
-            <span
-              className="absolute top-4 right-4 z-10 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1 pointer-events-none"
-              style={{ backgroundColor: theme.accentColor }}
-            >
-              <Flame className="w-3.5 h-3.5" />
-              <span>{page.badgeText}</span>
-            </span>
-          )}
-
-          {activeImage && !imgError ? (
-            <div
-              className={`w-full h-full ${isGalleryDragging ? '' : 'transition-transform duration-200 ease-out'}`}
-              style={{
-                transform: galleryDragX !== 0 ? `translate3d(${galleryDragX}px, 0, 0)` : undefined
-              }}
-            >
-              <SmartImage
-                src={activeImage}
-                alt={page.title}
-                eager
-                priority="high"
-                sizes="(max-width: 1024px) 100vw, 55vw"
-                onFinalError={() => setImgError(true)}
-                fallback={
-                  <div className="flex flex-col items-center gap-2 text-slate-400">
-                    <ImageOff className="w-10 h-10" />
-                    <span className="text-xs">صورة المنتج</span>
-                  </div>
-                }
-                className="w-full h-full object-cover pointer-events-none"
-              />
+          {isVideoActive && parsedProductVideo ? (
+            <div className="w-full h-full relative bg-black">
+              {parsedProductVideo.kind === 'direct' ? (
+                <video
+                  src={parsedProductVideo.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <iframe
+                  src={parsedProductVideo.embedUrl}
+                  title={page.title}
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setIsPlayingVideo(false)}
+                className="absolute top-3 right-3 z-20 px-3 py-1.5 rounded-full bg-black/70 hover:bg-black/85 text-white text-xs font-bold flex items-center gap-1.5 backdrop-blur-sm cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>{tr.backToPhotos}</span>
+              </button>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2 text-slate-400">
-              <ImageOff className="w-10 h-10" />
-              <span className="text-xs">صورة المنتج</span>
-              {activeImage && (
-                <button
-                  type="button"
-                  onClick={() => setImgError(false)}
-                  className="mt-1 px-3 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
-                  style={{ borderColor: theme.borderColor, color: theme.primaryColor }}
-                >
-                  إعادة تحميل الصورة
-                </button>
-              )}
-            </div>
-          )}
-
-          {allGallery.length > 1 && (
             <>
-              <button
-                type="button"
-                onClick={() => selectGalleryIndex(activeGalleryIndex - 1)}
-                aria-label="الصورة السابقة"
-                className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => selectGalleryIndex(activeGalleryIndex + 1)}
-                aria-label="الصورة التالية"
-                className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-            </>
-          )}
-
-          {activeImage && !imgError && (
-            <div className="absolute bottom-3 inset-x-3 z-10 flex items-center justify-between pointer-events-none">
-              {allGallery.length > 1 ? (
+              {showBadge && page.badgeText && !isVisualStory && !isEditorial && (
                 <span
-                  className="px-2.5 py-1 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums backdrop-blur-sm"
-                  dir="ltr"
+                  className={`absolute top-4 ${isLtr ? 'left-4' : 'right-4'} z-10 text-white text-xs font-bold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1 pointer-events-none`}
+                  style={{ backgroundColor: theme.accentColor }}
                 >
-                  {activeGalleryIndex + 1} / {allGallery.length}
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>{page.badgeText}</span>
                 </span>
-              ) : (
-                <span />
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setLightboxZoom(1);
-                  setLightboxPan({ x: 0, y: 0 });
-                  setLightboxOpen(true);
-                }}
-                aria-label="تكبير وتحريك الصورة"
-                className="pointer-events-auto px-2.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1.5 shadow-md transition-colors cursor-pointer"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">تكبير</span>
-              </button>
-            </div>
+
+              {activeImage && !imgError ? (
+                <div
+                  className={`w-full h-full ${isGalleryDragging ? '' : 'transition-transform duration-200 ease-out'}`}
+                  style={{
+                    transform: galleryDragX !== 0 ? `translate3d(${galleryDragX}px, 0, 0)` : undefined
+                  }}
+                >
+                  <SmartImage
+                    src={activeImage}
+                    alt={page.title}
+                    eager
+                    priority="high"
+                    sizes="(max-width: 1024px) 100vw, 55vw"
+                    onFinalError={() => setImgError(true)}
+                    fallback={
+                      <div className="flex flex-col items-center gap-2 text-slate-400">
+                        <ImageOff className="w-10 h-10" />
+                        <span className="text-xs">{tr.productImage}</span>
+                      </div>
+                    }
+                    className="w-full h-full object-cover pointer-events-none"
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-slate-400">
+                  <ImageOff className="w-10 h-10" />
+                  <span className="text-xs">{tr.productImage}</span>
+                  {activeImage && (
+                    <button
+                      type="button"
+                      onClick={() => setImgError(false)}
+                      className="mt-1 px-3 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                      style={{ borderColor: theme.borderColor, color: theme.primaryColor }}
+                    >
+                      {tr.reloadImage}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {allGallery.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => selectGalleryIndex(activeGalleryIndex - 1)}
+                    aria-label="الصورة السابقة"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectGalleryIndex(activeGalleryIndex + 1)}
+                    aria-label="الصورة التالية"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center shadow-md transition-all cursor-pointer active:scale-95"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                </>
+              )}
+
+              {activeImage && !imgError && (
+                <div className="absolute bottom-3 inset-x-3 z-10 flex items-center justify-between pointer-events-none">
+                  {allGallery.length > 1 ? (
+                    <span
+                      className="px-2.5 py-1 rounded-full bg-black/55 text-white text-[11px] font-bold tabular-nums backdrop-blur-sm"
+                      dir="ltr"
+                    >
+                      {activeGalleryIndex + 1} / {allGallery.length}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-1.5 pointer-events-auto">
+                    {parsedProductVideo && (
+                      <button
+                        type="button"
+                        onClick={() => setIsPlayingVideo(true)}
+                        className="px-2.5 py-1.5 rounded-full text-white text-[11px] font-bold flex items-center gap-1 shadow-md transition-transform active:scale-95 cursor-pointer"
+                        style={{ backgroundColor: theme.primaryColor }}
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>{tr.videoLabel}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLightboxZoom(1);
+                        setLightboxPan({ x: 0, y: 0 });
+                        setLightboxOpen(true);
+                      }}
+                      aria-label={tr.zoom}
+                      className="px-2.5 py-1.5 rounded-full bg-black/55 hover:bg-black/75 text-white text-[11px] font-bold backdrop-blur-sm flex items-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">{tr.zoom}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {!useVerticalEditorialRail && showGalleryThumbnails && allGallery.length > 1 && (
+        {!useVerticalEditorialRail && showGalleryThumbnails && hasMediaThumbnails && (
           <div className="flex flex-wrap items-center justify-center gap-2">
             {allGallery.map((imgUrl, idx) => {
-              const isSelected = activeImage === imgUrl;
+              const isSelected = !isVideoActive && activeImage === imgUrl;
               return (
                 <button
                   key={idx}
@@ -2099,8 +2298,85 @@ export const LandingPageView: React.FC<Props> = ({
                 </button>
               );
             })}
+            {parsedProductVideo && (
+              <button
+                type="button"
+                onClick={() => setIsPlayingVideo(true)}
+                className="w-[calc(25%-6px)] sm:w-[22%] max-w-[120px] h-16 rounded-xl border-2 flex flex-col items-center justify-center gap-1 text-xs font-bold cursor-pointer shrink-0 transition-all"
+                style={{
+                  backgroundColor: isVideoActive ? theme.primaryColor : theme.softTintColor,
+                  borderColor: isVideoActive ? theme.primaryColor : theme.borderColor,
+                  color: isVideoActive ? '#ffffff' : theme.primaryColor
+                }}
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>{tr.videoLabel}</span>
+              </button>
+            )}
           </div>
         )}
+      </div>
+    );
+  };
+
+  // Reusable Product Variants Selector with Color Swatch & Linked Photo Switching
+  const renderVariantSelectors = (compact = false) => {
+    const vars = page.variants || [];
+    if (vars.length === 0) return null;
+    return (
+      <div className={compact ? 'space-y-2.5 pt-2' : 'space-y-3'}>
+        {vars.map(v => {
+          const activeOpt = selectedVariants[v.name] || v.options?.[0] || '';
+          return (
+            <div key={v.id} className="space-y-1.5">
+              <label className="block text-xs font-bold flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
+                <span>
+                  {v.name}:{' '}
+                  <span style={{ color: theme.primaryColor }}>{activeOpt}</span>
+                </span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {v.options.map(opt => {
+                  const isPicked = activeOpt === opt;
+                  const optImg = v.optionImages?.[opt];
+                  const optColor = v.optionColors?.[opt];
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => handleSelectVariantOption(v, opt)}
+                      className={`${
+                        compact ? 'px-2.5 py-1.5 rounded-lg' : 'px-3 py-2 rounded-xl'
+                      } border-2 text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 active:scale-[0.97]`}
+                      style={{
+                        borderColor: isPicked ? theme.primaryColor : theme.borderColor,
+                        backgroundColor: isPicked ? theme.softTintColor : theme.surfaceColor,
+                        color: isPicked ? theme.primaryColor : theme.textColor
+                      }}
+                    >
+                      {optColor && (
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0 shadow-xs"
+                          style={{ backgroundColor: optColor }}
+                        />
+                      )}
+                      {optImg && (
+                        <img
+                          src={optImg}
+                          alt={opt}
+                          referrerPolicy="no-referrer"
+                          className="w-5 h-5 rounded object-cover border border-black/10 shrink-0"
+                        />
+                      )}
+                      <span>{opt}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -2110,7 +2386,7 @@ export const LandingPageView: React.FC<Props> = ({
     if (!showOffersSection) return null;
     return (
       <div className="space-y-2.5 pt-1">
-        <label className="block text-xs font-bold">اختر العرض المناسب لك:</label>
+        <label className="block text-xs font-bold">{tr.chooseOffer}</label>
 
         {isEditorial ? (
           <div className="divide-y border-y" style={{ borderColor: theme.borderColor }}>
@@ -2121,7 +2397,9 @@ export const LandingPageView: React.FC<Props> = ({
                   key={offer.id}
                   type="button"
                   onClick={() => setSelectedOfferId(offer.id)}
-                  className="w-full py-4 px-2 flex items-center justify-between gap-3 text-right cursor-pointer transition-colors"
+                  className={`w-full py-4 px-2 flex items-center justify-between gap-3 ${
+                    isLtr ? 'text-left' : 'text-right'
+                  } cursor-pointer transition-colors`}
                   style={{
                     backgroundColor: isActive ? theme.softTintColor : 'transparent'
                   }}
@@ -2150,7 +2428,7 @@ export const LandingPageView: React.FC<Props> = ({
                       <p className={`text-xs ${mutedTextClass}`}>{offer.subtitle}</p>
                     </div>
                   </div>
-                  <div className="text-left shrink-0 tabular-nums">
+                  <div className={`${isLtr ? 'text-right' : 'text-left'} shrink-0 tabular-nums`}>
                     <span className="font-extrabold text-base block" style={{ color: theme.primaryColor }}>
                       {formatDZD(offer.price)}
                     </span>
@@ -2180,7 +2458,9 @@ export const LandingPageView: React.FC<Props> = ({
               >
                 {offer.badge && (
                   <span
-                    className="absolute top-0 left-0 text-white text-[10px] px-2.5 py-0.5 rounded-br-lg font-bold"
+                    className={`absolute top-0 ${
+                      isLtr ? 'right-0 rounded-bl-lg' : 'left-0 rounded-br-lg'
+                    } text-white text-[10px] px-2.5 py-0.5 font-bold`}
                     style={{ backgroundColor: theme.accentColor }}
                   >
                     {offer.badge}
@@ -2205,7 +2485,7 @@ export const LandingPageView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="text-left shrink-0 tabular-nums">
+                <div className={`${isLtr ? 'text-right' : 'text-left'} shrink-0 tabular-nums`}>
                   <span className="font-black text-sm sm:text-base block" style={{ color: theme.primaryColor }}>
                     {formatDZD(offer.price)}
                   </span>
@@ -2219,6 +2499,9 @@ export const LandingPageView: React.FC<Props> = ({
             );
           })
         )}
+
+        {/* Interactive variant swatches above the fold so shoppers see photos switch immediately */}
+        {renderVariantSelectors(true)}
       </div>
     );
   };
@@ -2239,15 +2522,13 @@ export const LandingPageView: React.FC<Props> = ({
             className={`space-y-1.5 ${isEditorial ? 'border-b pb-5' : ''} ${textAlignClass(reviewsHeaderAlign)}`}
             style={{ borderColor: theme.borderColor }}
           >
-            <div className={`inline-flex items-center gap-1 text-amber-400`}>
+            <div className="inline-flex items-center gap-1 text-amber-400">
               {[0, 1, 2, 3, 4].map(i => (
                 <Star key={i} className="w-4 h-4 fill-amber-400" />
               ))}
             </div>
-            <h2 className="text-xl sm:text-2xl font-black">تقييمات وآراء زبائننا الكرام</h2>
-            <p className={`text-xs ${mutedTextClass}`}>
-              تجارب حقيقية لزبائن طلبوا واستلموا هذا المنتج عبر ولايات الوطن
-            </p>
+            <h2 className="text-xl sm:text-2xl font-black">{tr.reviewsTitle}</h2>
+            <p className={`text-xs ${mutedTextClass}`}>{tr.reviewsSubtitle}</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -2323,29 +2604,28 @@ export const LandingPageView: React.FC<Props> = ({
   };
 
   // Reusable 3-Guarantees Trust Row (used in Editorial, Direct Split & Visual Story)
-  const renderGuaranteesRow = (compact = false) => (
-    <div
-      className={`grid ${compact ? 'grid-cols-3 gap-2.5 pt-3 border-t' : 'grid-cols-1 sm:grid-cols-3 gap-5 pt-6 border-t'}`}
-      style={{ borderColor: theme.borderColor }}
-    >
-      {[
-        { icon: Truck, title: 'توصيل لـ 58 ولاية', desc: 'للمنزل أو مكتب الشحن بسرعة' },
-        { icon: ShieldCheck, title: 'المعاينة قبل الدفع', desc: 'افحص طلبك قبل التسليم' },
-        { icon: RefreshCw, title: 'ضمان الاستبدال', desc: 'خدمة ما بعد البيع مضمونة' }
-      ].map(g => {
-        const GIcon = g.icon;
-        return (
-          <div key={g.title} className={compact ? 'space-y-1' : 'flex items-start gap-3'}>
-            <GIcon className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.primaryColor }} />
-            <div>
-              <div className="text-xs font-bold">{g.title}</div>
-              {!compact && <div className={`text-[11px] mt-0.5 ${mutedTextClass}`}>{g.desc}</div>}
+  const renderGuaranteesRow = (compact = false) => {
+    const icons = [Truck, ShieldCheck, RefreshCw];
+    return (
+      <div
+        className={`grid ${compact ? 'grid-cols-3 gap-2.5 pt-3 border-t' : 'grid-cols-1 sm:grid-cols-3 gap-5 pt-6 border-t'}`}
+        style={{ borderColor: theme.borderColor }}
+      >
+        {tr.guarantees.map((g, idx) => {
+          const GIcon = icons[idx] || ShieldCheck;
+          return (
+            <div key={g.title} className={compact ? 'space-y-1' : 'flex items-start gap-3'}>
+              <GIcon className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.primaryColor }} />
+              <div>
+                <div className="text-xs font-bold">{g.title}</div>
+                {!compact && <div className={`text-[11px] mt-0.5 ${mutedTextClass}`}>{g.desc}</div>}
+              </div>
             </div>
-          </div>
-        );
-      })}
-    </div>
-  );
+          );
+        })}
+      </div>
+    );
+  };
 
   const getBandOrderIndex = (bandKey: LandingPageBandKey) => {
     const idx = pageBandOrder.indexOf(bandKey);
@@ -2383,7 +2663,7 @@ export const LandingPageView: React.FC<Props> = ({
                     <Star key={i} className="w-4 h-4 fill-amber-400 text-amber-400" />
                   ))}
                   <span className={`text-xs font-semibold mr-1 ${mutedTextClass}`}>
-                    تقييم ممتاز من الزبائن
+                    {tr.excellentRating}
                   </span>
                 </div>
               )}
@@ -2436,7 +2716,7 @@ export const LandingPageView: React.FC<Props> = ({
                 )}
                 {hasStockWarn && (
                   <span className="text-xs font-bold" style={{ color: theme.accentColor }}>
-                    {page.stock === 0 ? 'نفد المخزون مؤقتاً' : `متبقي ${page.stock} قطع فقط`}
+                    {page.stock === 0 ? tr.outOfStock : tr.leftInStock(page.stock)}
                   </span>
                 )}
               </div>
@@ -2505,8 +2785,8 @@ export const LandingPageView: React.FC<Props> = ({
               key="hero-cta"
               className={`pt-2 flex flex-wrap items-center gap-4 ${rtlFlexJustifyClass(heroTitleAlign)}`}
             >
-              <div className="tabular-nums text-right">
-                <span className={`text-[11px] block ${mutedTextClass}`}>ابتداءً من</span>
+              <div className={`tabular-nums ${isLtr ? 'text-left' : 'text-right'}`}>
+                <span className={`text-[11px] block ${mutedTextClass}`}>{tr.startingFrom}</span>
                 <span className="text-2xl sm:text-3xl font-black" style={{ color: theme.primaryColor }}>
                   {formatDZD(productPrice)}
                 </span>
@@ -2518,7 +2798,7 @@ export const LandingPageView: React.FC<Props> = ({
                 style={{ backgroundColor: theme.primaryColor }}
               >
                 <ShoppingBag className="w-4 h-4" />
-                <span>انتقل لاختيار الباقة والطلب</span>
+                <span>{tr.goToOffersCta}</span>
               </button>
             </div>
           );
@@ -2537,7 +2817,7 @@ export const LandingPageView: React.FC<Props> = ({
             }
           >
             <div className="flex items-baseline justify-between">
-              <span className={`text-xs font-bold ${mutedTextClass}`}>السعر المختار الآن:</span>
+              <span className={`text-xs font-bold ${mutedTextClass}`}>{tr.selectedPriceNow}</span>
               <span
                 className="text-2xl font-black tabular-nums inline-block"
                 style={{ color: theme.primaryColor }}
@@ -2554,7 +2834,7 @@ export const LandingPageView: React.FC<Props> = ({
               style={{ backgroundColor: theme.primaryColor }}
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>اضغط هنا لتأكيد الطلب والدفع عند الاستلام</span>
+              <span>{tr.heroOrderCta}</span>
             </button>
           </div>
         );
@@ -2579,7 +2859,7 @@ export const LandingPageView: React.FC<Props> = ({
           <div key="wilaya-commune-pair" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold mb-1">
-                الولاية <span className="text-rose-500">*</span>
+                {tr.wilayaLabel} <span className="text-rose-500">*</span>
               </label>
               <select
                 required
@@ -2589,14 +2869,14 @@ export const LandingPageView: React.FC<Props> = ({
               >
                 {ALGERIA_WILAYAS.map(w => (
                   <option key={w.id} value={w.id}>
-                    {w.code} - {w.nameAr}
+                    {w.code} - {isLtr ? w.nameFr : w.nameAr}
                   </option>
                 ))}
               </select>
             </div>
             <div>
               <label className="block text-xs font-bold mb-1">
-                البلدية <span className="text-rose-500">*</span>
+                {tr.communeLabel} <span className="text-rose-500">*</span>
               </label>
               <select
                 required
@@ -2621,7 +2901,7 @@ export const LandingPageView: React.FC<Props> = ({
         nodes.push(
           <div key="field-fullName">
             <label className="block text-xs font-bold mb-1">
-              الاسم الكامل <span className="text-rose-500">*</span>
+              {tr.fullNameLabel} <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <input
@@ -2630,10 +2910,12 @@ export const LandingPageView: React.FC<Props> = ({
                 value={fullName}
                 onChange={e => setFullName(e.target.value)}
                 onBlur={triggerImmediateAbandonedCapture}
-                placeholder="مثال: محمد الأمين"
-                className={`w-full p-3.5 pr-10 rounded-xl border text-sm focus:outline-none ${subtleInputBg}`}
+                placeholder={tr.fullNamePlaceholder}
+                className={`w-full p-3.5 ${isLtr ? 'pl-10' : 'pr-10'} rounded-xl border text-sm focus:outline-none ${subtleInputBg}`}
               />
-              <UserIcon className="w-4 h-4 text-slate-400 absolute right-3.5 top-4" />
+              <UserIcon
+                className={`w-4 h-4 text-slate-400 absolute ${isLtr ? 'left-3.5' : 'right-3.5'} top-4`}
+              />
             </div>
           </div>
         );
@@ -2641,7 +2923,7 @@ export const LandingPageView: React.FC<Props> = ({
         nodes.push(
           <div key="field-phone">
             <label className="block text-xs font-bold mb-1">
-              رقم الهاتف <span className="text-rose-500">*</span>
+              {tr.phoneLabel} <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <input
@@ -2652,9 +2934,13 @@ export const LandingPageView: React.FC<Props> = ({
                 onChange={e => setPhone(e.target.value)}
                 onBlur={triggerImmediateAbandonedCapture}
                 placeholder="06XX XX XX XX"
-                className={`w-full p-3.5 pr-10 rounded-xl border text-sm text-right font-mono focus:outline-none ${subtleInputBg}`}
+                className={`w-full p-3.5 ${
+                  isLtr ? 'pl-10 text-left' : 'pr-10 text-right'
+                } rounded-xl border text-sm font-mono focus:outline-none ${subtleInputBg}`}
               />
-              <Phone className="w-4 h-4 text-slate-400 absolute right-3.5 top-4" />
+              <Phone
+                className={`w-4 h-4 text-slate-400 absolute ${isLtr ? 'left-3.5' : 'right-3.5'} top-4`}
+              />
             </div>
           </div>
         );
@@ -2662,7 +2948,7 @@ export const LandingPageView: React.FC<Props> = ({
         nodes.push(
           <div key="field-wilaya">
             <label className="block text-xs font-bold mb-1">
-              الولاية <span className="text-rose-500">*</span>
+              {tr.wilayaLabel} <span className="text-rose-500">*</span>
             </label>
             <select
               required
@@ -2672,7 +2958,7 @@ export const LandingPageView: React.FC<Props> = ({
             >
               {ALGERIA_WILAYAS.map(w => (
                 <option key={w.id} value={w.id}>
-                  {w.code} - {w.nameAr}
+                  {w.code} - {isLtr ? w.nameFr : w.nameAr}
                 </option>
               ))}
             </select>
@@ -2682,7 +2968,8 @@ export const LandingPageView: React.FC<Props> = ({
         nodes.push(
           <div key="field-commune">
             <label className="block text-xs font-bold mb-1">
-              {showFieldWilaya ? 'البلدية' : 'البلدية / المنطقة'} <span className="text-rose-500">*</span>
+              {showFieldWilaya ? tr.communeLabel : tr.communeAreaLabel}{' '}
+              <span className="text-rose-500">*</span>
             </label>
             {showFieldWilaya ? (
               <select
@@ -2703,7 +2990,7 @@ export const LandingPageView: React.FC<Props> = ({
                 required
                 value={customCommuneText}
                 onChange={e => setCustomCommuneText(e.target.value)}
-                placeholder="أدخل اسم البلدية أو العنوان"
+                placeholder={tr.communePlaceholder}
                 className={`w-full p-3.5 rounded-xl border text-sm focus:outline-none ${subtleInputBg}`}
               />
             )}
@@ -2715,7 +3002,7 @@ export const LandingPageView: React.FC<Props> = ({
         nodes.push(
           <div key="field-deliveryType">
             <label className="block text-xs font-bold mb-2">
-              طريقة التوصيل <span className="text-rose-500">*</span>
+              {tr.deliveryMethodLabel} <span className="text-rose-500">*</span>
             </label>
             <div className={`grid grid-cols-1 ${allowHome && allowStop ? 'sm:grid-cols-2' : ''} gap-3`}>
               {allowHome && (
@@ -2736,10 +3023,10 @@ export const LandingPageView: React.FC<Props> = ({
                       className="accent-current"
                     />
                     <Home className="w-4 h-4 shrink-0" style={{ color: theme.primaryColor }} />
-                    <span className="text-xs font-bold">توصيل للمنزل</span>
+                    <span className="text-xs font-bold">{tr.homeDelivery}</span>
                   </div>
                   <span className="text-xs font-black tabular-nums" style={{ color: theme.primaryColor }}>
-                    {!showFieldWilaya || homeFee === 0 ? 'مجاني' : formatDZD(homeFee)}
+                    {!showFieldWilaya || homeFee === 0 ? tr.free : formatDZD(homeFee)}
                   </span>
                 </label>
               )}
@@ -2762,10 +3049,10 @@ export const LandingPageView: React.FC<Props> = ({
                       className="accent-current"
                     />
                     <Building2 className="w-4 h-4 shrink-0" style={{ color: theme.primaryColor }} />
-                    <span className="text-xs font-bold">مكتب الشحن (Stop Desk)</span>
+                    <span className="text-xs font-bold">{tr.stopDeskDelivery}</span>
                   </div>
                   <span className="text-xs font-black tabular-nums" style={{ color: theme.primaryColor }}>
-                    {!showFieldWilaya || stopFee === 0 ? 'مجاني' : formatDZD(stopFee)}
+                    {!showFieldWilaya || stopFee === 0 ? tr.free : formatDZD(stopFee)}
                   </span>
                 </label>
               )}
@@ -2780,7 +3067,7 @@ export const LandingPageView: React.FC<Props> = ({
 
   return (
     <div
-      dir="rtl"
+      dir={isLtr ? 'ltr' : 'rtl'}
       className="min-h-screen w-full max-w-full overflow-x-clip flex flex-col transition-colors lp-custom-fonts"
       style={
         {
@@ -2797,7 +3084,7 @@ export const LandingPageView: React.FC<Props> = ({
           className={`text-xs sm:text-sm py-2 px-4 font-bold tracking-wide text-white ${textAlignClass(announcementAlign)}`}
           style={{ backgroundColor: theme.primaryHoverColor }}
         >
-          <span>{store.announcementText || 'توصيل سريع لكافة الـ 58 ولاية | الدفع بعد المعاينة والإستلام'}</span>
+          <span>{store.announcementText || tr.announcementDefault}</span>
         </div>
       )}
 
@@ -2816,12 +3103,12 @@ export const LandingPageView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onBackToCatalog}
-                  className="p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-all duration-150 hover:opacity-80 hover:-translate-y-0.5 active:scale-95 cursor-pointer"
+                  className="p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-all duration-150 hover:opacity-80 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   style={{ borderColor: theme.borderColor, color: theme.textColor }}
-                  title="عرض كل منتجات المتجر"
+                  title={tr.backToStore}
                 >
-                  <ArrowRight className="w-4 h-4" />
-                  <span className="hidden sm:inline">المتجر</span>
+                  <ArrowRight className={`w-4 h-4 ${isLtr ? 'rotate-180' : ''}`} />
+                  <span className="hidden sm:inline">{tr.backToStore}</span>
                 </button>
               )}
               <div
@@ -2848,12 +3135,52 @@ export const LandingPageView: React.FC<Props> = ({
                   {store.name}
                 </span>
                 <span className={`text-[11px] font-semibold truncate ${mutedTextClass}`}>
-                  {store.description ? store.description.slice(0, 42) : 'متجر الجودة والديكور العصري'}
+                  {store.description ? store.description.slice(0, 42) : tr.storeTaglineDefault}
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {frenchSwitchEnabled && (
+                <div
+                  role="group"
+                  aria-label="Language"
+                  className={`inline-flex items-center p-0.5 border text-[11px] font-bold shrink-0 ${
+                    isEditorial ? 'rounded-full' : 'rounded-lg'
+                  }`}
+                  style={{
+                    borderColor: theme.borderColor,
+                    backgroundColor: theme.softTintColor
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLocale('ar')}
+                    className={`px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      isEditorial ? 'rounded-full' : 'rounded-md'
+                    }`}
+                    style={{
+                      backgroundColor: locale === 'ar' ? theme.primaryColor : 'transparent',
+                      color: locale === 'ar' ? '#ffffff' : theme.textColor
+                    }}
+                  >
+                    AR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeLocale('fr')}
+                    className={`px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                      isEditorial ? 'rounded-full' : 'rounded-md'
+                    }`}
+                    style={{
+                      backgroundColor: locale === 'fr' ? theme.primaryColor : 'transparent',
+                      color: locale === 'fr' ? '#ffffff' : theme.textColor
+                    }}
+                  >
+                    FR
+                  </button>
+                </div>
+              )}
               {showOrderTracker && (
                 <button
                   type="button"
@@ -2868,7 +3195,7 @@ export const LandingPageView: React.FC<Props> = ({
                   }}
                 >
                   <Search className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
-                  <span className="hidden sm:inline">تتبع طلبك</span>
+                  <span className="hidden sm:inline">{tr.trackOrder}</span>
                 </button>
               )}
               {showOrderForm && (
@@ -2881,7 +3208,7 @@ export const LandingPageView: React.FC<Props> = ({
                   style={{ backgroundColor: theme.primaryColor }}
                 >
                   <ShoppingCart className="w-3.5 h-3.5" />
-                  <span>أطلب الآن</span>
+                  <span>{tr.orderNow}</span>
                 </button>
               )}
             </div>
@@ -2889,7 +3216,7 @@ export const LandingPageView: React.FC<Props> = ({
           <div
             ref={scrollProgressBarRef}
             aria-hidden="true"
-            className="h-[2px] w-full origin-right opacity-85 will-change-transform"
+            className={`h-[2px] w-full ${isLtr ? 'origin-left' : 'origin-right'} opacity-85 will-change-transform`}
             style={{
               transform: 'scaleX(0)',
               backgroundColor: theme.primaryColor
@@ -3001,12 +3328,13 @@ export const LandingPageView: React.FC<Props> = ({
                     className="p-6 rounded-sm border space-y-4"
                     style={{ backgroundColor: theme.bgColor, borderColor: theme.borderColor }}
                   >
-                    <div className="text-xs font-semibold opacity-70">ملخص اختيارك</div>
+                    <div className="text-xs font-semibold opacity-70">{tr.yourSelectionSummary}</div>
                     <div className="flex items-center gap-3">
                       {page.mainImage && (
                         <img
-                          src={page.mainImage}
+                          src={activeImage || page.mainImage}
                           alt={page.title}
+                          referrerPolicy="no-referrer"
                           className="w-16 h-16 rounded-sm object-cover border shrink-0"
                           style={{ borderColor: theme.borderColor }}
                         />
@@ -3030,7 +3358,7 @@ export const LandingPageView: React.FC<Props> = ({
                     >
                       <div className="flex items-center gap-2 font-bold text-xs">
                         <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                        <span>هل لديك طلب سابق وتريد تتبعه؟</span>
+                        <span>{tr.havePreviousOrder}</span>
                       </div>
                       <div className="flex gap-2">
                         <input
@@ -3049,7 +3377,7 @@ export const LandingPageView: React.FC<Props> = ({
                           className="text-white px-4 py-2.5 rounded-sm font-bold text-xs shrink-0 cursor-pointer disabled:opacity-60"
                           style={{ backgroundColor: theme.primaryColor }}
                         >
-                          {isSearchingOrder ? '...' : 'تتبع'}
+                          {isSearchingOrder ? '...' : tr.trackBtn}
                         </button>
                       </div>
                       {searchError && <p className="text-xs font-bold text-rose-600">{searchError}</p>}
@@ -3062,7 +3390,7 @@ export const LandingPageView: React.FC<Props> = ({
                 <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-5">
                   <div className="space-y-2">
                     <div className="text-xs font-bold" style={{ color: theme.primaryColor }}>
-                      الخطوة 1 · اختر باقتك
+                      {tr.step1ChooseOffer}
                     </div>
                     <h2 className="text-2xl font-black leading-snug">{page.title}</h2>
                   </div>
@@ -3086,7 +3414,7 @@ export const LandingPageView: React.FC<Props> = ({
                     >
                       <div className="flex items-center gap-2 font-bold text-xs">
                         <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                        <span>تتبع حالة طلب سابق</span>
+                        <span>{tr.trackPreviousOrder}</span>
                       </div>
                       <div className="flex gap-2">
                         <input
@@ -3105,7 +3433,7 @@ export const LandingPageView: React.FC<Props> = ({
                           className="text-white px-4 py-2.5 rounded-xl font-bold text-xs shrink-0 cursor-pointer disabled:opacity-60"
                           style={{ backgroundColor: theme.primaryColor }}
                         >
-                          {isSearchingOrder ? '...' : 'بحث'}
+                          {isSearchingOrder ? '...' : tr.searchBtn}
                         </button>
                       </div>
                       {searchError && <p className="text-xs font-bold text-rose-600">{searchError}</p>}
@@ -3141,7 +3469,7 @@ export const LandingPageView: React.FC<Props> = ({
                       >
                         <div className="flex items-center justify-center gap-2 font-bold text-sm">
                           <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                          <span>هل لديك طلب سابق وتريد تتبعه؟</span>
+                          <span>{tr.havePreviousOrder}</span>
                         </div>
                         <div className="flex gap-2 max-w-md mx-auto">
                           <input
@@ -3149,7 +3477,7 @@ export const LandingPageView: React.FC<Props> = ({
                             value={searchInput}
                             onChange={e => setSearchInput(e.target.value)}
                             onKeyDown={e => e.key === 'Enter' && handleSearchOrder()}
-                            placeholder="مثال: DZ-9821A4B2"
+                            placeholder={tr.searchPlaceholder}
                             dir="ltr"
                             className={`w-full p-3 rounded-xl border text-sm text-center font-bold font-mono focus:outline-none transition-shadow ${subtleInputBg}`}
                           />
@@ -3160,7 +3488,7 @@ export const LandingPageView: React.FC<Props> = ({
                             className="text-white px-5 py-3 rounded-xl font-bold text-sm shrink-0 transition-all active:scale-[0.96] cursor-pointer disabled:opacity-60"
                             style={{ backgroundColor: theme.primaryColor }}
                           >
-                            {isSearchingOrder ? 'بحث...' : 'بحث'}
+                            {isSearchingOrder ? tr.searchingBtn : tr.searchBtn}
                           </button>
                         </div>
                         {searchError && (
@@ -3193,11 +3521,11 @@ export const LandingPageView: React.FC<Props> = ({
                               color: theme.primaryColor
                             }}
                           >
-                            الدفع عند الاستلام 100%
+                            {tr.codBadge}
                           </span>
-                  <h2 className="text-2xl sm:text-3xl font-black">استمارة طلب المنتج</h2>
+                  <h2 className="text-2xl sm:text-3xl font-black">{tr.orderFormTitle}</h2>
                   <p className={`text-xs sm:text-sm ${mutedTextClass}`}>
-                    يرجى ملء معلوماتك بدقة، وسيتصل بك فريقنا لتأكيد الطلب
+                    {tr.orderFormSubtitle}
                   </p>
                 </div>
 
@@ -3246,7 +3574,7 @@ export const LandingPageView: React.FC<Props> = ({
 
                   {/* Synced Offer Dropdown */}
                   <div>
-                    <label className="block text-xs font-bold mb-2">العرض المختار:</label>
+                    <label className="block text-xs font-bold mb-2">{tr.selectedOfferLabel}</label>
                     <select
                       value={selectedOffer?.id || ''}
                       onChange={e => setSelectedOfferId(e.target.value)}
@@ -3261,49 +3589,8 @@ export const LandingPageView: React.FC<Props> = ({
                     </select>
                   </div>
 
-                  {/* Product Variants Selector (Colors / Sizes) */}
-                  {(page.variants || []).length > 0 && (
-                    <div className="space-y-3">
-                      {(page.variants || []).map(v => {
-                        const activeOpt = selectedVariants[v.name] || v.options?.[0] || '';
-                        return (
-                          <div key={v.id} className="space-y-1.5">
-                            <label className="block text-xs font-bold flex items-center gap-1.5">
-                              <Tag className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
-                              <span>
-                                {v.name}:{' '}
-                                <span style={{ color: theme.primaryColor }}>{activeOpt}</span>
-                              </span>
-                            </label>
-                            <div className="flex flex-wrap gap-2">
-                              {v.options.map(opt => {
-                                const isPicked = activeOpt === opt;
-                                return (
-                                  <button
-                                    key={opt}
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedVariants(prev => ({ ...prev, [v.name]: opt }))
-                                    }
-                                    className="px-3.5 py-2 rounded-xl border-2 text-xs font-bold transition-all cursor-pointer"
-                                    style={{
-                                      borderColor: isPicked ? theme.primaryColor : theme.borderColor,
-                                      backgroundColor: isPicked
-                                        ? theme.softTintColor
-                                        : theme.surfaceColor,
-                                      color: isPicked ? theme.primaryColor : theme.textColor
-                                    }}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {/* Product Variants Selector (Colors / Sizes with Swatch & Image Linking) */}
+                  {renderVariantSelectors(false)}
 
                   {/* Dynamic Customer Fields & Delivery Mode (respects merchant show/hide & custom order) */}
                   {renderDynamicOrderFields()}
@@ -3313,14 +3600,14 @@ export const LandingPageView: React.FC<Props> = ({
                     <div className="space-y-2">
                       <label className="block text-xs font-bold flex items-center gap-1.5">
                         <TicketPercent className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
-                        <span>هل لديك كوبون خصم؟ (اختياري)</span>
+                        <span>{tr.promoQuestion}</span>
                       </label>
                       {appliedPromo ? (
                         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5">
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                             <span>
-                              تم تطبيق {appliedPromo.reason} — خصم {formatDZD(activeDiscountAmount)}
+                              {appliedPromo.reason} — -{formatDZD(activeDiscountAmount)}
                             </span>
                           </span>
                           <button
@@ -3332,7 +3619,7 @@ export const LandingPageView: React.FC<Props> = ({
                             }}
                             className="text-rose-600 hover:underline text-[11px] font-bold cursor-pointer"
                           >
-                            إزالة
+                            {tr.removeBtn}
                           </button>
                         </div>
                       ) : (
@@ -3342,7 +3629,7 @@ export const LandingPageView: React.FC<Props> = ({
                             dir="ltr"
                             value={promoInput}
                             onChange={e => setPromoInput(e.target.value.toUpperCase())}
-                            placeholder="أدخل رمز الكوبون (مثال: SAVE10)"
+                            placeholder={tr.promoPlaceholder}
                             className={`flex-1 px-3.5 py-2.5 rounded-xl border text-xs font-mono font-bold uppercase focus:outline-none ${subtleInputBg}`}
                           />
                           <button
@@ -3352,7 +3639,7 @@ export const LandingPageView: React.FC<Props> = ({
                             className="px-4 py-2.5 rounded-xl text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-60"
                             style={{ backgroundColor: theme.primaryColor }}
                           >
-                            {isValidatingPromo ? 'تحقق...' : 'تطبيق'}
+                            {isValidatingPromo ? tr.checkingBtn : tr.applyBtn}
                           </button>
                         </div>
                       )}
@@ -3659,41 +3946,41 @@ export const LandingPageView: React.FC<Props> = ({
                     }}
                   >
                     <div className={`flex justify-between ${mutedTextClass}`}>
-                      <span>سعر المنتج/العرض:</span>
+                      <span>{tr.productPriceRow}</span>
                       <span className="font-bold inline-block">
                         {formatDZD(productPrice)}
                       </span>
                     </div>
                     {orderBumpPrice > 0 && activeOrderBump && (
                       <div className="flex justify-between font-bold" style={{ color: theme.primaryColor }}>
-                        <span>إضافة: {activeOrderBump.title}</span>
+                        <span>+ {activeOrderBump.title}</span>
                         <span>+ {formatDZD(orderBumpPrice)}</span>
                       </div>
                     )}
                     {activeDiscountAmount > 0 && appliedPromo && (
                       <div className="flex justify-between text-emerald-600 font-bold">
-                        <span>الخصم ({appliedPromo.code}):</span>
+                        <span>({appliedPromo.code})</span>
                         <span>- {formatDZD(activeDiscountAmount)}</span>
                       </div>
                     )}
                     <div className={`flex justify-between ${mutedTextClass}`}>
                       <span>
                         {showFieldWilaya
-                          ? `مصاريف التوصيل (${selectedWilaya.nameAr}):`
-                          : 'مصاريف التوصيل:'}
+                          ? `${tr.shippingCostRow} (${isLtr ? selectedWilaya.nameFr : selectedWilaya.nameAr}):`
+                          : `${tr.shippingCostRow}:`}
                       </span>
                       <span
                         className="font-bold inline-block"
                         style={{ color: theme.primaryColor }}
                       >
-                        {shippingCost === 0 ? 'مجاني' : formatDZD(shippingCost)}
+                        {shippingCost === 0 ? tr.free : formatDZD(shippingCost)}
                       </span>
                     </div>
                     <div
                       className="pt-2 border-t flex justify-between text-base font-extrabold"
                       style={{ borderColor: theme.borderColor }}
                     >
-                      <span>المجموع الكلي للدفع:</span>
+                      <span>{tr.grandTotalRow}</span>
                       <span
                         className="text-xl inline-block"
                         style={{ color: theme.primaryColor }}
@@ -3712,14 +3999,14 @@ export const LandingPageView: React.FC<Props> = ({
                     <CheckCircle2 className="w-5 h-5" />
                     <span>
                       {isSubmitting
-                        ? 'جاري تأكيد طلبك...'
+                        ? tr.submittingBtn
                         : page.stock <= 0
-                        ? 'الكمية غير متوفرة حالياً'
+                        ? tr.unavailableBtn
                         : paymentMethod === 'chargily'
-                        ? 'المتابعة للدفع بالبطاقة الذهبية (Chargily)'
+                        ? tr.confirmChargilyBtn
                         : paymentMethod === 'baridimob'
-                        ? 'تأكيد الطلب وإرسال وصل بريدي موب'
-                        : 'تأكيد الطلب الآن (الدفع عند الاستلام)'}
+                        ? tr.confirmBaridimobBtn
+                        : tr.confirmCodBtn}
                     </span>
                   </button>
                 </form>
@@ -3738,7 +4025,7 @@ export const LandingPageView: React.FC<Props> = ({
                         }}
                       >
                   <h3 className={`text-base sm:text-lg font-black ${textAlignClass(faqHeaderAlign)}`}>
-                    الأسئلة الشائعة
+                    {tr.faqTitle}
                   </h3>
                   <div className="divide-y" style={{ borderColor: theme.borderColor }}>
                     {activeFaqs.map(faq => {
@@ -4215,11 +4502,74 @@ export const LandingPageView: React.FC<Props> = ({
           <div className="max-w-6xl mx-auto px-4 space-y-2">
             <div className="font-black text-lg">{store.name}</div>
             <p className="text-xs opacity-75">
-              جميع الحقوق محفوظة © {new Date().getFullYear()} - {store.name}
+              {tr.rightsReserved(new Date().getFullYear(), store.name)}
             </p>
           </div>
         </footer>
       )}
+
+      {/* Subtle Live Social Proof Toast (appears only after >=10s dwell, never blocks sticky bar or modals) */}
+      {socialProofVisible &&
+        !socialProofDismissed &&
+        socialProofEntries.length > 0 &&
+        !isTrackingMode &&
+        !(showStickyBar && showMobileStickyBar && showDetailImages) &&
+        !lightboxOpen &&
+        !successModalData &&
+        !upsellOfferModalData &&
+        !newOrderModalOpen &&
+        !orderPromptModalOpen &&
+        (() => {
+          const entry = socialProofEntries[socialProofIdx % socialProofEntries.length];
+          if (!entry) return null;
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`fixed bottom-4 ${isLtr ? 'left-4' : 'right-4'} z-40 max-w-[300px] sm:max-w-xs rounded-2xl border shadow-xl p-3 flex items-center gap-3 backdrop-blur-md sf-slide-up`}
+              style={{
+                backgroundColor: theme.isDark
+                  ? 'rgba(15, 23, 42, 0.94)'
+                  : 'rgba(255, 255, 255, 0.96)',
+                borderColor: theme.borderColor
+              }}
+            >
+              {page.mainImage ? (
+                <img
+                  src={page.mainImage}
+                  alt={page.title}
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border"
+                  style={{ borderColor: theme.borderColor }}
+                />
+              ) : (
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center text-white shrink-0"
+                  style={{ backgroundColor: theme.primaryColor }}
+                >
+                  <Bell className="w-5 h-5" />
+                </div>
+              )}
+              <div className="min-w-0 flex-1 text-xs leading-snug">
+                <div className="font-extrabold truncate flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="truncate">{tr.socialProofOrdered(entry.name, entry.wilaya)}</span>
+                </div>
+                <div className={`text-[11px] truncate ${mutedTextClass}`}>
+                  {tr.socialProofAction} · {entry.timeAgo}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSocialProofDismissed(true)}
+                aria-label="إغلاق"
+                className="p-1 rounded-lg opacity-60 hover:opacity-100 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })()}
 
       {/* Slim Sticky Quick-Order Bar (Visible only while the bottom detail images section is in view) */}
       {showStickyBar &&
@@ -4253,11 +4603,11 @@ export const LandingPageView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => scrollToElement('form-container')}
-                className="px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.97] transition-transform"
+                className="px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.97] transition-transform whitespace-nowrap"
                 style={{ backgroundColor: theme.primaryColor }}
               >
                 <ShoppingCart className="w-3.5 h-3.5" />
-                <span>اطلب الآن</span>
+                <span>{tr.orderNow}</span>
               </button>
             </div>
           </div>
