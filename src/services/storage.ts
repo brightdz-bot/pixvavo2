@@ -941,6 +941,18 @@ class StorageService {
   invalidatePublishedPagesCache(): void {
     this.publishedCatalogCache.clear();
     this.publishedSlugPageCache.clear();
+    if (typeof window !== 'undefined') {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith('brightdz_sf_snap_')) {
+            localStorage.removeItem(key);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
   }
 
   async resolveStoreForRequest(options?: {
@@ -1206,7 +1218,42 @@ class StorageService {
           const all = await this.getLandingPages(storeId);
           return all.filter(p => p.isPublished);
         }
-        return (data || []).map(mapDbLandingPage);
+        const mapped = (data || []).map(mapDbLandingPage);
+        // If any published page has no main_image (e.g. only gallery or variant images),
+        // fetch just those rows' image fields so storefront cards never appear blank.
+        const missingImgIds = mapped.filter(p => !p.mainImage?.trim()).map(p => p.id);
+        if (missingImgIds.length > 0) {
+          const { data: extraRows } = await supabase
+            .from('landing_pages')
+            .select('id,gallery_images,integrations')
+            .in('id', missingImgIds);
+          if (Array.isArray(extraRows) && extraRows.length > 0) {
+            const extraMap = new Map<string, any>();
+            extraRows.forEach((r: any) => extraMap.set(r.id, r));
+            mapped.forEach(p => {
+              if (p.mainImage?.trim()) return;
+              const extra = extraMap.get(p.id);
+              if (!extra) return;
+              const gallery: string[] = Array.isArray(extra.gallery_images)
+                ? extra.gallery_images.filter(Boolean)
+                : [];
+              const integrations = extra.integrations || {};
+              const variantImg = Array.isArray(integrations.variants)
+                ? integrations.variants
+                    .flatMap((v: any) =>
+                      v?.optionImages ? Object.values(v.optionImages) : []
+                    )
+                    .find((u: any) => typeof u === 'string' && u.trim().length > 0) || ''
+                : '';
+              const detailImg = Array.isArray(integrations.detailImages)
+                ? integrations.detailImages.find(Boolean) || ''
+                : '';
+              p.mainImage = gallery[0] || variantImg || detailImg || '';
+              if (gallery.length > 0) p.galleryImages = gallery;
+            });
+          }
+        }
+        return mapped;
       })();
 
       this.publishedCatalogCache.set(cacheKey, { expiresAt: now + 30_000, promise: work });
@@ -1311,6 +1358,16 @@ class StorageService {
 
     if (this.useSupabase() && supabase) {
       const isExisting = page.id && isUuid(page.id);
+      const firstVariantImg =
+        (page.variants || [])
+          .flatMap(v => (v?.optionImages ? Object.values(v.optionImages) : []))
+          .find(u => Boolean((u || '').trim())) || '';
+      const resolvedMainImage =
+        (page.mainImage || '').trim() ||
+        (page.galleryImages || []).find(u => Boolean((u || '').trim())) ||
+        firstVariantImg ||
+        normalizedDetailImages[0] ||
+        '';
       const commonFields = {
         slug: cleanSlug,
         title: page.title.trim(),
@@ -1319,7 +1376,7 @@ class StorageService {
         category: page.category || 'عام',
         stock: Math.max(0, Number(page.stock) || 0),
         badge_text: page.badgeText?.trim() || null,
-        main_image: page.mainImage,
+        main_image: resolvedMainImage,
         gallery_images: page.galleryImages || [],
         offers: page.offers || [],
         theme: page.theme || LANDING_THEME_PRESETS[0],

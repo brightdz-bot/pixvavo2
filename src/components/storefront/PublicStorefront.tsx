@@ -81,12 +81,46 @@ const SNAPSHOT_TTL_MS = 15 * 60 * 1000;
 function getStorefrontSnapshotKey(subdomainHint: string): string {
   const host = typeof window !== 'undefined' ? window.location.hostname : 'local';
   const normSub = subdomainHint && subdomainHint !== 'bright-dz' ? subdomainHint : 'primary';
-  return `brightdz_sf_snap_v1::${host}::${normSub}`;
+  return `brightdz_sf_snap_v2::${host}::${normSub}`;
+}
+
+function getCardPrimaryImage(lp?: LandingPage | null, full?: LandingPage | null): string {
+  if (!lp && !full) return '';
+  const direct = (lp?.mainImage || full?.mainImage || '').trim();
+  if (direct) return direct;
+  const fromGallery =
+    (lp?.galleryImages || []).find(Boolean) ||
+    (full?.galleryImages || []).find(Boolean) ||
+    '';
+  if (fromGallery) return fromGallery;
+  const pickVariantImg = (variants?: LandingPage['variants']): string => {
+    if (!Array.isArray(variants)) return '';
+    for (const v of variants) {
+      if (v?.optionImages) {
+        const img = Object.values(v.optionImages).find(u => Boolean((u || '').trim()));
+        if (img) return img.trim();
+      }
+    }
+    return '';
+  };
+  const fromVariant = pickVariantImg(lp?.variants) || pickVariantImg(full?.variants);
+  if (fromVariant) return fromVariant;
+  return (lp?.detailImages || []).find(Boolean) || (full?.detailImages || []).find(Boolean) || '';
 }
 
 function readStorefrontSnapshot(subdomainHint: string): StorefrontSnapshotCache | null {
   if (typeof window === 'undefined') return null;
   try {
+    // Clean up legacy v1 snapshots that stripped uploaded base64 product images
+    const host = window.location.hostname;
+    const normSub = subdomainHint && subdomainHint !== 'bright-dz' ? subdomainHint : 'primary';
+    try {
+      localStorage.removeItem(`brightdz_sf_snap_v1::${host}::${normSub}`);
+      localStorage.removeItem(`brightdz_sf_snap_v1::${host}::primary`);
+    } catch {
+      // ignore
+    }
+
     const raw =
       localStorage.getItem(getStorefrontSnapshotKey(subdomainHint)) ||
       (subdomainHint !== 'bright-dz'
@@ -108,36 +142,46 @@ function writeStorefrontSnapshot(
 ): void {
   if (typeof window === 'undefined') return;
   try {
-    // Strip oversized inline data URLs so snapshot stays compact and JSON.parse stays < 2ms
-    const slimPages = payload.pages.slice(0, 24).map(p => ({
-      ...p,
-      mainImage:
-        p.mainImage && p.mainImage.startsWith('data:') && p.mainImage.length > 90_000
-          ? ''
-          : p.mainImage,
-      galleryImages: [],
-      detailImages: [],
-      reviews: [],
-      faqs: []
-    }));
-    const slimStore: Store = {
-      ...payload.store,
-      logoUrl:
-        payload.store.logoUrl &&
-        payload.store.logoUrl.startsWith('data:') &&
-        payload.store.logoUrl.length > 50_000
-          ? ''
-          : payload.store.logoUrl
+    const buildSlim = (maxDataImgBytes: number) => {
+      const slimPages = payload.pages.slice(0, 24).map(p => {
+        const primary = getCardPrimaryImage(p);
+        return {
+          ...p,
+          mainImage:
+            primary && primary.startsWith('data:') && primary.length > maxDataImgBytes
+              ? ''
+              : primary,
+          galleryImages: [],
+          detailImages: [],
+          reviews: [],
+          faqs: []
+        };
+      });
+      const slimStore: Store = {
+        ...payload.store,
+        logoUrl:
+          payload.store.logoUrl &&
+          payload.store.logoUrl.startsWith('data:') &&
+          payload.store.logoUrl.length > 120_000
+            ? ''
+            : payload.store.logoUrl
+      };
+      return JSON.stringify({
+        savedAt: Date.now(),
+        store: slimStore,
+        pages: slimPages,
+        storefrontStyle: payload.storefrontStyle,
+        faviconUrl: payload.faviconUrl,
+        socialLinks: payload.socialLinks
+      });
     };
-    const serialized = JSON.stringify({
-      savedAt: Date.now(),
-      store: slimStore,
-      pages: slimPages,
-      storefrontStyle: payload.storefrontStyle,
-      faviconUrl: payload.faviconUrl,
-      socialLinks: payload.socialLinks
-    });
-    if (serialized.length < 450_000) {
+
+    // Preserve uploaded data-URL images up to 280KB each when total stays within 1.4MB
+    let serialized = buildSlim(280_000);
+    if (serialized.length > 1_400_000) {
+      serialized = buildSlim(80_000);
+    }
+    if (serialized.length < 1_500_000) {
       localStorage.setItem(getStorefrontSnapshotKey(subdomainHint), serialized);
       localStorage.setItem(getStorefrontSnapshotKey('primary'), serialized);
     }
@@ -193,12 +237,16 @@ export const PublicStorefront: React.FC<Props> = ({
   const [isLoading, setIsLoading] = useState<boolean>(
     () => !(initialSnap?.store && initialSnap.pages.length > 0 && !initialSlug)
   );
+  const [isRevalidating, setIsRevalidating] = useState<boolean>(
+    () => Boolean(initialSnap?.store && initialSnap.pages.length > 0 && !initialSlug)
+  );
   const [isLoadingLandingPage, setIsLoadingLandingPage] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
 
   const fullPagesBySlugRef = useRef<Record<string, LandingPage>>({});
-  const catalogLoadedStoreIdRef = useRef<string | null>(initialSnap?.store?.id || null);
+  // Start null so snapshot preview STILL revalidates fresh catalog & full images in background
+  const catalogLoadedStoreIdRef = useRef<string | null>(null);
   const loadedStoreRef = useRef<Store | null>(initialStore || initialSnap?.store || null);
 
   // Storefront style preset & social links
@@ -335,7 +383,7 @@ export const PublicStorefront: React.FC<Props> = ({
           title: lp.title,
           unitPrice,
           quantity: 1,
-          imageUrl: lp.mainImage
+          imageUrl: getCardPrimaryImage(lp, fullPagesBySlugRef.current[normalizeSlug(lp.slug)])
         },
         openDrawerAfter
       );
@@ -581,7 +629,10 @@ export const PublicStorefront: React.FC<Props> = ({
           setLoadError('تعذر تحميل واجهة المتجر. تحقق من الاتصال ومن تنفيذ الترحيل في Supabase وأعد المحاولة.');
         }
       } finally {
-        if (mounted) setIsLoading(false);
+        if (mounted) {
+          setIsLoading(false);
+          setIsRevalidating(false);
+        }
       }
     }
     load();
@@ -668,7 +719,8 @@ export const PublicStorefront: React.FC<Props> = ({
   }, [store, activePageSlug]);
 
   // Preload catalog LCP image in <head> when catalog is active
-  const firstCatalogImage = !activeFullPage && !activePageSlug ? pages[0]?.mainImage || '' : '';
+  const firstCatalogImage =
+    !activeFullPage && !activePageSlug ? getCardPrimaryImage(pages[0]) : '';
   useEffect(() => {
     if (!firstCatalogImage || typeof document === 'undefined') return;
     if (firstCatalogImage.startsWith('data:')) return;
@@ -1287,25 +1339,37 @@ export const PublicStorefront: React.FC<Props> = ({
                   className="group relative aspect-[4/3] sm:aspect-[5/4] overflow-hidden bg-[var(--sf-panel)] border border-[color:var(--sf-line)] cursor-pointer"
                   style={{ borderRadius: 'var(--sf-radius-card)' }}
                 >
-                  {heroPage.mainImage ? (
-                    <SmartImage
-                      src={heroPage.mainImage}
-                      alt={heroPage.title}
-                      eager
-                      priority="high"
-                      sizes="(max-width: 1024px) 100vw, 50vw"
-                      fallback={
-                        <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-line)]">
-                          <ImageOff className="w-12 h-12" />
-                        </div>
-                      }
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-line)]">
-                      <ImageOff className="w-12 h-12" />
-                    </div>
-                  )}
+                  {(() => {
+                    const heroImg = getCardPrimaryImage(
+                      heroPage,
+                      fullPagesBySlugRef.current[normalizeSlug(heroPage.slug)]
+                    );
+                    if (heroImg) {
+                      return (
+                        <SmartImage
+                          src={heroImg}
+                          alt={heroPage.title}
+                          eager
+                          priority="high"
+                          sizes="(max-width: 1024px) 100vw, 50vw"
+                          fallback={
+                            <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-line)]">
+                              <ImageOff className="w-12 h-12" />
+                            </div>
+                          }
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                        />
+                      );
+                    }
+                    if (isRevalidating) {
+                      return <div className="w-full h-full bg-[var(--sf-panel-2)] animate-pulse" />;
+                    }
+                    return (
+                      <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-line)]">
+                        <ImageOff className="w-12 h-12" />
+                      </div>
+                    );
+                  })()}
 
                   {/* Single quiet Quick View trigger */}
                   <button
@@ -1468,9 +1532,10 @@ export const PublicStorefront: React.FC<Props> = ({
               const discountPct = getDiscountPercent(lp);
               const cornerTag = discountPct > 0 ? `-${discountPct}%` : lp.badgeText || '';
               const cachedFull = fullPagesBySlugRef.current[normalizeSlug(lp.slug)];
+              const primaryImage = getCardPrimaryImage(lp, cachedFull);
               const secondaryImage =
                 (cachedFull?.galleryImages || lp.galleryImages || []).find(
-                  img => img && img !== lp.mainImage
+                  img => img && img !== primaryImage
                 ) || '';
               const isPrimaryLcp = !showHero && idx === 0;
               const isAboveFold = !showHero && idx <= 2;
@@ -1506,10 +1571,10 @@ export const PublicStorefront: React.FC<Props> = ({
                       </span>
                     )}
 
-                    {lp.mainImage ? (
+                    {primaryImage ? (
                       <>
                         <SmartImage
-                          src={lp.mainImage}
+                          src={primaryImage}
                           alt={lp.title}
                           eager={isAboveFold}
                           priority={isPrimaryLcp ? 'high' : isAboveFold ? 'auto' : 'low'}
@@ -1536,6 +1601,8 @@ export const PublicStorefront: React.FC<Props> = ({
                           />
                         )}
                       </>
+                    ) : isRevalidating ? (
+                      <div className="w-full h-full bg-[var(--sf-panel-2)] animate-pulse" />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-[color:var(--sf-line)]">
                         <ImageOff className="w-10 h-10" />
