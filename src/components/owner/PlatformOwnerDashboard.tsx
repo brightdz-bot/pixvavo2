@@ -53,7 +53,6 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
   const [needsSetup, setNeedsSetup] = useState(false);
   const [usesEnvOverride, setUsesEnvOverride] = useState(false);
   const [persistenceMode, setPersistenceMode] = useState<PlatformPersistenceMode>('local_ephemeral');
-  const [ownerEmailHint, setOwnerEmailHint] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState('');
 
@@ -155,10 +154,6 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
       setUsesEnvOverride(Boolean(status.usesEnvOverride));
       if (status.persistenceMode) {
         setPersistenceMode(status.persistenceMode);
-      }
-      setOwnerEmailHint(status.ownerEmailHint || '');
-      if (status.ownerEmailHint) {
-        setEmailInput(status.ownerEmailHint);
       }
 
       // Restore active in-memory owner session seamlessly when switching back to /owner
@@ -267,6 +262,10 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
   const handleLogout = async () => {
     await platformApi.logoutOwner();
     setIsAuthenticated(false);
+    setOwnerEmail('');
+    setEmailInput('');
+    setPasswordInput('');
+    setConfirmPasswordInput('');
     setOverview(null);
   };
 
@@ -465,7 +464,7 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
             </div>
           )}
 
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
+          <form onSubmit={handleAuthSubmit} autoComplete="off" className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 البريد الإلكتروني للمالك
@@ -474,11 +473,13 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
                 <Mail className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
+                  name="owner-login-email"
+                  autoComplete="off"
                   required
                   dir="ltr"
                   value={emailInput}
                   onChange={e => setEmailInput(e.target.value)}
-                  placeholder={ownerEmailHint || 'owner@brightdz.dz'}
+                  placeholder="أدخل البريد الإلكتروني"
                   className="w-full pr-9 pl-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-300"
                 />
               </div>
@@ -492,6 +493,8 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
                 <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
+                  name="owner-login-password"
+                  autoComplete="new-password"
                   required
                   minLength={needsSetup ? 8 : 1}
                   dir="ltr"

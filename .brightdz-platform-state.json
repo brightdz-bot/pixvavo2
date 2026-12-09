@@ -1,0 +1,103 @@
+{
+  "__v": 1,
+  "plans": [
+    {
+      "id": "plan_free",
+      "name": "Starter Trial",
+      "nameAr": "التجريبية / المجانية",
+      "features": [
+        "حتى 3 صفحات هبوط منشورة",
+        "حتى 50 طلباً شهرياً",
+        "حساب مالك المتجر فقط",
+        "الدفع عند الاستلام لكل الولايات"
+      ],
+      "priceDZD": 0,
+      "isPopular": false,
+      "taglineAr": "للانطلاق السريع وتجربة المنصة لمدة 14 يوماً",
+      "trialDays": 14,
+      "maxProducts": 3,
+      "billingPeriod": "شهرياً",
+      "commissionRate": 0,
+      "maxTeamMembers": 1,
+      "maxLandingPages": 3,
+      "maxMonthlyOrders": 50,
+      "allowOnlinePayment": false
+    },
+    {
+      "id": "plan_pro",
+      "name": "Professional",
+      "nameAr": "الاحترافية",
+      "features": [
+        "منتجات غير محدودة ومتغيرات الألوان والمقاسات",
+        "دعم النطاق الخاص بك (مثل: store.com أو .dz)",
+        "تخصيص كامل لألوان وهوية المتجر",
+        "تحليلات الأرباح والتكاليف المتقدمة",
+        "ربط تلقائي مع شركات الشحن الجزائرية (ياليدين، زيروكس)",
+        "دعم فني عبر واتساب ذو أولوية 24/7"
+      ],
+      "priceDZD": 2900,
+      "isPopular": true,
+      "taglineAr": "للمتاجر النشطة وحملات الإعلانات اليومية",
+      "trialDays": 14,
+      "maxProducts": 25,
+      "billingPeriod": "شهرياً",
+      "commissionRate": 0,
+      "maxTeamMembers": 3,
+      "maxLandingPages": 25,
+      "maxMonthlyOrders": 1000,
+      "allowOnlinePayment": true
+    },
+    {
+      "id": "plan_business",
+      "name": "Business",
+      "nameAr": "الأعمال والنمو",
+      "features": [
+        "صفحات هبوط غير محدودة",
+        "طلبات شهرية غير محدودة",
+        "فريق عمل حتى 10 موظفين",
+        "جميع وسائل الدفع الإلكتروني والنطاق المخصص"
+      ],
+      "priceDZD": 6900,
+      "isPopular": false,
+      "taglineAr": "للفرق الكبيرة وحجم الطلبات المرتفع بدون قيود",
+      "trialDays": 14,
+      "maxProducts": 9999,
+      "billingPeriod": "شهرياً",
+      "commissionRate": 0,
+      "maxTeamMembers": 10,
+      "maxLandingPages": 9999,
+      "maxMonthlyOrders": 999999,
+      "allowOnlinePayment": true
+    }
+  ],
+  "paymentSettings": {
+    "baridimobRip": "",
+    "baridimobAccountName": "",
+    "baridimobInstructions": "قم بتحويل مبلغ الباقة عبر تطبيق بريدي موب أو مكتب البريد ثم أرفق صورة الوصل ليتم تفعيل باقتك خلال دقائق.",
+    "chargilyEnabled": false
+  },
+  "stores": {
+    "1eb3d84b-b85e-4ab1-a466-bb042157c90e": {
+      "name": "Bright DZ",
+      "phone": "0772720839",
+      "planId": "plan_business",
+      "status": "active",
+      "storeId": "1eb3d84b-b85e-4ab1-a466-bb042157c90e",
+      "createdAt": "2026-11-17T21:52:33.542523+00:00",
+      "subdomain": "brightdz",
+      "updatedAt": "2026-12-09T09:01:07.670Z",
+      "ownerEmail": "mouhamedrara1@gmail.com",
+      "trialEndsAt": "2026-12-13T20:49:10.89+00:00",
+      "activeTeamCount": 0,
+      "totalRevenueDZD": 39750,
+      "totalOrdersCount": 5,
+      "landingPagesCount": 5,
+      "monthlyOrdersCount": 4,
+      "subscriptionEndsAt": "2027-12-02T19:24:40.101+00:00"
+    }
+  },
+  "subscriptionRequests": [],
+  "teamMembers": [],
+  "orderPayments": {},
+  "processedChargilyEvents": []
+}

@@ -1065,7 +1065,6 @@ export function mountPlatformRoutes(
   // =========================================================================
   app.get('/api/owner/status', (_req: Request, res: Response) => {
     const envPassword = (process.env.PLATFORM_OWNER_PASSWORD || '').trim();
-    const envEmail = (process.env.PLATFORM_OWNER_EMAIL || '').trim().toLowerCase();
     const hasEnvOwner = envPassword.length > 0;
     const hasClaimedOwner = Boolean(platformState.ownerCredential?.passwordHash);
     const { persistenceMode, hasDatabasePersistence } = getPersistenceInfo();
@@ -1075,10 +1074,7 @@ export function mountPlatformRoutes(
       needsSetup: !hasEnvOwner && !hasClaimedOwner,
       usesEnvOverride: hasEnvOwner,
       persistenceMode,
-      hasDatabasePersistence,
-      ownerEmailHint: hasEnvOwner
-        ? envEmail || 'owner@platform.dz'
-        : platformState.ownerCredential?.email || ''
+      hasDatabasePersistence
     });
   });
 

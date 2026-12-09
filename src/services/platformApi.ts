@@ -79,7 +79,6 @@ export const platformApi = {
     usesEnvOverride?: boolean;
     persistenceMode?: PlatformPersistenceMode;
     hasDatabasePersistence?: boolean;
-    ownerEmailHint?: string;
   }> {
     try {
       return await apiJson('/api/owner/status', { cache: 'no-store' });
