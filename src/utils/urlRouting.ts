@@ -2,6 +2,7 @@ const RESERVED_ROOT_PATHS = new Set([
   '',
   'banana',
   'admin',
+  'tomato',
   'owner',
   'review',
   'confirm-order',

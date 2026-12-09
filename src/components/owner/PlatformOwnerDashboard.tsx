@@ -156,7 +156,7 @@ export const PlatformOwnerDashboard: React.FC<Props> = ({ onExitToStorefront }) 
         setPersistenceMode(status.persistenceMode);
       }
 
-      // Restore active in-memory owner session seamlessly when switching back to /owner
+      // Restore active in-memory owner session seamlessly when switching back to /tomato
       if (getOwnerToken()) {
         const sessionRes = await platformApi.checkOwnerSession();
         if (!mounted) return;

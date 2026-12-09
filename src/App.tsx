@@ -94,11 +94,11 @@ function isAdminRouteFromUrl(): boolean {
 function isOwnerRouteFromUrl(): boolean {
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('owner') === '1' || params.get('owner') === 'true') return true;
+    if (params.get('tomato') === '1' || params.get('tomato') === 'true') return true;
     const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-    if (pathname === '/owner' || pathname.startsWith('/owner/')) return true;
+    if (pathname === '/tomato' || pathname.startsWith('/tomato/')) return true;
     const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
-    return hash === '#/owner' || hash.startsWith('#/owner/');
+    return hash === '#/tomato' || hash.startsWith('#/tomato/');
   } catch {
     return false;
   }
@@ -135,10 +135,15 @@ function AppContent() {
   const hasInitializedRef = useRef(false);
 
   useEffect(() => {
-    // Normalize legacy /admin path to clean root storefront /
+    // Normalize legacy /admin and /owner paths to clean root storefront /
     try {
       const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      if (
+        pathname === '/admin' ||
+        pathname.startsWith('/admin/') ||
+        pathname === '/owner' ||
+        pathname.startsWith('/owner/')
+      ) {
         const url = new URL(window.location.href);
         url.pathname = '/';
         window.history.replaceState({}, '', url.toString());
@@ -193,6 +198,7 @@ function AppContent() {
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('banana');
+      url.searchParams.delete('tomato');
       url.searchParams.delete('owner');
       url.searchParams.delete('confirm_order');
       url.searchParams.delete('review_order');
@@ -253,12 +259,13 @@ function AppContent() {
               try {
                 const url = new URL(window.location.href);
                 url.searchParams.delete('banana');
+                url.searchParams.delete('tomato');
                 url.searchParams.delete('owner');
                 url.searchParams.delete('shop');
                 url.searchParams.delete('view');
                 if (view === 'owner') {
                   url.searchParams.delete('p');
-                  url.pathname = '/owner';
+                  url.pathname = '/tomato';
                 } else if (view === 'merchant') {
                   url.searchParams.delete('p');
                   url.pathname = '/banana';
