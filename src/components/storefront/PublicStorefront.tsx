@@ -17,7 +17,7 @@ import {
 } from '../../services/integrations';
 import { formatDZD } from '../../data/wilayas';
 import { applyBrowserBranding } from '../../services/branding';
-import { buildLandingPagePath, normalizeSlug } from '../../utils/urlRouting';
+import { buildLandingPagePath, isPlatformDefaultHost, normalizeSlug } from '../../utils/urlRouting';
 import {
   STOREFRONT_STRINGS,
   getSavedStorefrontLocale,
@@ -1849,6 +1849,17 @@ export const PublicStorefront: React.FC<Props> = ({
               <span>{tr.rightsReserved(new Date().getFullYear(), store.name)}</span>
               <span className="hidden sm:inline opacity-40">·</span>
               <span>{tr.announcementDefault}</span>
+              {typeof window !== 'undefined' && isPlatformDefaultHost(window.location.hostname) && (
+                <>
+                  <span className="hidden sm:inline opacity-40">·</span>
+                  <a
+                    href="/start"
+                    className="font-semibold hover:text-[color:var(--sf-gold)] transition-colors"
+                  >
+                    افتح متجرك الإلكتروني مجاناً
+                  </a>
+                </>
+              )}
             </div>
             <PWAInstallButton
               context="storefront"

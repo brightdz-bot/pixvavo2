@@ -31,6 +31,9 @@ const OrderConfirmPage = React.lazy(() =>
 const ReviewSubmitPage = React.lazy(() =>
   import('./components/storefront/ReviewSubmitPage').then(m => ({ default: m.ReviewSubmitPage }))
 );
+const SaasLandingPage = React.lazy(() =>
+  import('./components/visitor/SaasLandingPage').then(m => ({ default: m.SaasLandingPage }))
+);
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 
 const RouteLoadingFallback: React.FC = () => (
@@ -78,14 +81,43 @@ function getInitialSlugFromUrl(): string | null {
   return extractLandingSlugFromLocation();
 }
 
+function isSaasRouteFromUrl(): { active: boolean; initialAuthMode: 'register' | null } {
+  try {
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+    if (pathname === '/register' || pathname === '/signup' || hash === '#/register') {
+      return { active: true, initialAuthMode: 'register' };
+    }
+    if (pathname === '/start' || pathname.startsWith('/start/') || hash === '#/start') {
+      return { active: true, initialAuthMode: null };
+    }
+    return { active: false, initialAuthMode: null };
+  } catch {
+    return { active: false, initialAuthMode: null };
+  }
+}
+
 function isAdminRouteFromUrl(): boolean {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('banana') === '1' || params.get('banana') === 'true') return true;
     const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-    if (pathname === '/banana' || pathname.startsWith('/banana/')) return true;
+    if (
+      pathname === '/banana' ||
+      pathname.startsWith('/banana/') ||
+      pathname === '/dashboard' ||
+      pathname.startsWith('/dashboard/') ||
+      pathname === '/login'
+    ) {
+      return true;
+    }
     const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
-    return hash === '#/banana' || hash.startsWith('#/banana/');
+    return (
+      hash === '#/banana' ||
+      hash.startsWith('#/banana/') ||
+      hash === '#/dashboard' ||
+      hash === '#/login'
+    );
   } catch {
     return false;
   }
@@ -104,8 +136,9 @@ function isOwnerRouteFromUrl(): boolean {
   }
 }
 
-function resolveInitialView(): 'merchant' | 'storefront' | 'owner' {
+function resolveInitialView(): 'merchant' | 'storefront' | 'owner' | 'saas' {
   if (isOwnerRouteFromUrl()) return 'owner';
+  if (isSaasRouteFromUrl().active) return 'saas';
   if (isAdminRouteFromUrl()) return 'merchant';
   return 'storefront';
 }
@@ -129,8 +162,11 @@ function AppContent() {
   const [reviewToken, setReviewToken] = useState<string | null>(() =>
     extractReviewTokenFromUrl()
   );
-  const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner'>(() =>
+  const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner' | 'saas'>(() =>
     resolveInitialView()
+  );
+  const [saasAuthMode, setSaasAuthMode] = useState<'register' | null>(
+    () => isSaasRouteFromUrl().initialAuthMode
   );
   const hasInitializedRef = useRef(false);
 
@@ -160,6 +196,7 @@ function AppContent() {
       if (view === 'storefront') {
         setInitialSlug(getInitialSlugFromUrl());
       }
+      setSaasAuthMode(isSaasRouteFromUrl().initialAuthMode);
       setCurrentView(view);
     }
   }, [isLoading]);
@@ -174,6 +211,7 @@ function AppContent() {
       } else {
         setInitialSlug(null);
       }
+      setSaasAuthMode(isSaasRouteFromUrl().initialAuthMode);
       setCurrentView(view);
     };
     window.addEventListener('popstate', onPopState);
@@ -190,6 +228,22 @@ function AppContent() {
       </div>
     );
   }
+
+  const handleGoToDashboard = () => {
+    setConfirmOrderToken(null);
+    setReviewToken(null);
+    setInitialSlug(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('p');
+      url.pathname = '/dashboard';
+      window.history.pushState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+    setCurrentView('merchant');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleGoToStorefront = (slug?: string) => {
     setConfirmOrderToken(null);
@@ -251,7 +305,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
-      {!isSupabaseMode && currentView !== 'owner' && (
+      {!isSupabaseMode && currentView !== 'owner' && currentView !== 'saas' && (
         <Suspense fallback={null}>
           <RoleSwitcherBanner
             currentView={currentView}
@@ -268,7 +322,7 @@ function AppContent() {
                   url.pathname = '/tomato';
                 } else if (view === 'merchant') {
                   url.searchParams.delete('p');
-                  url.pathname = '/banana';
+                  url.pathname = '/dashboard';
                 } else {
                   url.pathname = '/';
                 }
@@ -289,6 +343,12 @@ function AppContent() {
         <Suspense fallback={<RouteLoadingFallback />}>
           {currentView === 'owner' ? (
             <PlatformOwnerDashboard onExitToStorefront={() => handleGoToStorefront()} />
+          ) : currentView === 'saas' ? (
+            <SaasLandingPage
+              initialAuthMode={saasAuthMode}
+              onEnterDashboard={handleGoToDashboard}
+              onBrowseDemoStore={() => handleGoToStorefront()}
+            />
           ) : currentView === 'merchant' ? (
             <MerchantDashboard onGoToStorefront={handleGoToStorefront} />
           ) : (

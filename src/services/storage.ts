@@ -40,6 +40,27 @@ import {
   extractOrderVariantText,
   validateVariantStockAvailability
 } from '../utils/variantStock';
+import { getMerchantAuthHeaders, getStaffToken } from './platformApi';
+
+// Exact public column set granted to anonymous storefront visitors (`anon`) in Supabase
+// (intentionally excludes `google_sheet_webhook` and `suspended_reason`).
+const PUBLIC_STORE_COLUMNS =
+  'id,owner_id,name,subdomain,custom_domain,description,announcement_text,logo_url,brand_color,free_shipping_threshold,plan_id,status,phone,default_whatsapp,default_pixel_id,tiktok_pixel_id,custom_wilaya_fees,custom_wilaya_rates,storefront_theme,storefront_heading_font,storefront_body_font,trial_ends_at,subscription_ends_at,created_at,updated_at';
+
+function decodeStaffStoreIdFromToken(token: string | null): string | undefined {
+  if (!token) return undefined;
+  try {
+    const payloadPart = token.split('.')[0];
+    if (!payloadPart) return undefined;
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    const decoded = JSON.parse(atob(padded));
+    const sid = typeof decoded?.storeId === 'string' ? decoded.storeId.trim() : '';
+    return isUuid(sid) ? sid : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function isUuid(val?: string | null): boolean {
   if (!val || typeof val !== 'string') return false;
@@ -808,12 +829,37 @@ class StorageService {
   }
 
   // --- STORES ---
+  private async getStoreSelectColumns(): Promise<string> {
+    if (!supabase) return '*';
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session) return '*';
+    } catch {
+      // fall through to public column set
+    }
+    return PUBLIC_STORE_COLUMNS;
+  }
+
+  private isMissingColumnError(error: any): boolean {
+    const msg = String(error?.message || '').toLowerCase();
+    return error?.code === '42703' || msg.includes('does not exist');
+  }
+
   async getStores(): Promise<Store[]> {
     if (this.useSupabase() && supabase) {
-      const { data, error } = await supabase
+      const cols = await this.getStoreSelectColumns();
+      let { data, error } = await supabase
         .from('stores')
-        .select('*')
+        .select(cols)
         .order('created_at', { ascending: true });
+      if (error && cols !== '*' && this.isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('stores')
+          .select('*')
+          .order('created_at', { ascending: true });
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) {
         console.error('Supabase getStores error:', error);
         return [];
@@ -825,12 +871,23 @@ class StorageService {
 
   async getPrimaryStoreDetailed(): Promise<{ store?: Store; error?: string }> {
     if (this.useSupabase() && supabase) {
-      const { data, error } = await supabase
+      const cols = await this.getStoreSelectColumns();
+      let { data, error } = await supabase
         .from('stores')
-        .select('*')
+        .select(cols)
         .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
+      if (error && cols !== '*' && this.isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('stores')
+          .select('*')
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) {
         console.error('Supabase getPrimaryStore error:', error);
         return { error: error.message };
@@ -860,7 +917,13 @@ class StorageService {
   async getStoreById(id: string): Promise<Store | undefined> {
     if (this.useSupabase() && supabase) {
       if (!isUuid(id)) return undefined;
-      const { data, error } = await supabase.from('stores').select('*').eq('id', id).maybeSingle();
+      const cols = await this.getStoreSelectColumns();
+      let { data, error } = await supabase.from('stores').select(cols).eq('id', id).maybeSingle();
+      if (error && cols !== '*' && this.isMissingColumnError(error)) {
+        const retry = await supabase.from('stores').select('*').eq('id', id).maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error || !data) return undefined;
       return mapDbStore(data);
     }
@@ -871,11 +934,21 @@ class StorageService {
     const clean = subdomain.toLowerCase().trim();
     if (!clean) return undefined;
     if (this.useSupabase() && supabase) {
-      const { data, error } = await supabase
+      const cols = await this.getStoreSelectColumns();
+      let { data, error } = await supabase
         .from('stores')
-        .select('*')
+        .select(cols)
         .ilike('subdomain', clean)
         .maybeSingle();
+      if (error && cols !== '*' && this.isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('stores')
+          .select('*')
+          .ilike('subdomain', clean)
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) throw error;
       if (!data) return undefined;
       return mapDbStore(data);
@@ -888,12 +961,23 @@ class StorageService {
     if (!bareHost || isPlatformDefaultHost(bareHost)) return undefined;
 
     if (this.useSupabase() && supabase) {
-      const { data, error } = await supabase
+      const cols = await this.getStoreSelectColumns();
+      let { data, error } = await supabase
         .from('stores')
-        .select('*')
+        .select(cols)
         .or(`custom_domain.ilike.${bareHost},custom_domain.ilike.www.${bareHost}`)
         .limit(1)
         .maybeSingle();
+      if (error && cols !== '*' && this.isMissingColumnError(error)) {
+        const retry = await supabase
+          .from('stores')
+          .select('*')
+          .or(`custom_domain.ilike.${bareHost},custom_domain.ilike.www.${bareHost}`)
+          .limit(1)
+          .maybeSingle();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error) {
         // Gracefully ignore if custom_domain column isn't migrated yet
         const msg = (error.message || '').toLowerCase();
@@ -1167,6 +1251,22 @@ class StorageService {
   async getLandingPages(storeId?: string): Promise<LandingPage[]> {
     if (this.useSupabase() && supabase) {
       if (storeId && !isUuid(storeId)) return [];
+      const staffToken = getStaffToken();
+      if (staffToken && storeId && isUuid(storeId)) {
+        try {
+          const authHeaders = await getMerchantAuthHeaders();
+          const res = await fetch(
+            `/api/staff/landing-pages?storeId=${encodeURIComponent(storeId)}`,
+            { headers: authHeaders }
+          );
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.ok && Array.isArray(json.rows)) {
+            return json.rows.map(mapDbLandingPage);
+          }
+        } catch (err) {
+          console.warn('Staff getLandingPages fallback to Supabase:', err);
+        }
+      }
       let query = supabase.from('landing_pages').select('*');
       if (storeId) query = query.eq('store_id', storeId);
       const { data, error } = await query.order('created_at', { ascending: false });
@@ -1309,18 +1409,22 @@ class StorageService {
     );
   }
 
-  async getLandingPageBySlug(slug: string): Promise<LandingPage | undefined> {
+  async getLandingPageBySlug(slug: string, storeId?: string): Promise<LandingPage | undefined> {
     const clean = slug.trim().toLowerCase();
+    if (!clean) return undefined;
     if (this.useSupabase() && supabase) {
-      const { data, error } = await supabase
+      let query = supabase
         .from('landing_pages')
         .select('*')
-        .ilike('slug', clean)
-        .maybeSingle();
+        .ilike('slug', clean);
+      if (storeId && isUuid(storeId)) {
+        query = query.eq('store_id', storeId);
+      }
+      const { data, error } = await query.limit(1).maybeSingle();
       if (error || !data) return undefined;
       return mapDbLandingPage(data);
     }
-    return this.getLocalLandingPages().find(p => p.slug.toLowerCase() === clean);
+    return this.getLocalLandingPages(storeId).find(p => p.slug.toLowerCase() === clean);
   }
 
   async saveLandingPage(page: LandingPage): Promise<{ success: boolean; error?: string; page?: LandingPage }> {
@@ -1413,7 +1517,9 @@ class StorageService {
     }
 
     const all = this.getLocalLandingPages();
-    const duplicateSlug = all.find(p => p.slug.toLowerCase() === cleanSlug && p.id !== page.id);
+    const duplicateSlug = all.find(
+      p => p.storeId === page.storeId && p.slug.toLowerCase() === cleanSlug && p.id !== page.id
+    );
     if (duplicateSlug) {
       return { success: false, error: 'هذا الرابط (Slug) مستخدم في صفحة أخرى، اختر رابطاً مختلفاً' };
     }
@@ -1519,6 +1625,24 @@ class StorageService {
   async getOrders(storeId?: string): Promise<Order[]> {
     if (this.useSupabase() && supabase) {
       if (storeId && !isUuid(storeId)) return [];
+      const staffToken = getStaffToken();
+      if (staffToken && storeId && isUuid(storeId)) {
+        try {
+          const authHeaders = await getMerchantAuthHeaders();
+          const res = await fetch(
+            `/api/staff/orders?storeId=${encodeURIComponent(storeId)}`,
+            { headers: authHeaders }
+          );
+          const json = await res.json().catch(() => ({}));
+          if (res.ok && json?.ok && Array.isArray(json.rows)) {
+            return json.rows.map(mapDbOrder);
+          }
+          return [];
+        } catch (err) {
+          console.error('Staff getOrders error:', err);
+          return [];
+        }
+      }
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) return [];
       let query = supabase.from('orders').select('*');
@@ -1980,7 +2104,8 @@ class StorageService {
     newStatus: OrderStatus,
     note?: string,
     trackingCode?: string,
-    courierMeta?: { provider?: string; labelUrl?: string }
+    courierMeta?: { provider?: string; labelUrl?: string },
+    storeId?: string
   ): Promise<{ success: boolean; error?: string }> {
     if (courierMeta?.provider || courierMeta?.labelUrl) {
       try {
@@ -1996,6 +2121,45 @@ class StorageService {
     }
 
     if (this.useSupabase() && supabase && isUuid(orderId)) {
+      const staffToken = getStaffToken();
+      if (staffToken) {
+        const resolvedStoreId = (storeId && isUuid(storeId) ? storeId : undefined) || decodeStaffStoreIdFromToken(staffToken);
+        if (!resolvedStoreId) {
+          return { success: false, error: 'تعذر تحديد معرّف المتجر لجلسة الموظف' };
+        }
+        try {
+          const authHeaders = await getMerchantAuthHeaders();
+          const res = await fetch('/api/staff/orders/status', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...authHeaders
+            },
+            body: JSON.stringify({
+              storeId: resolvedStoreId,
+              orderId,
+              newStatus,
+              note,
+              trackingCode,
+              courierMeta
+            })
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json?.ok) {
+            return {
+              success: false,
+              error: json?.message || 'تعذر تحديث حالة الطلب بصلاحية الموظف'
+            };
+          }
+          return { success: true };
+        } catch (err: any) {
+          return {
+            success: false,
+            error: err?.message || 'تعذر الاتصال بالخادم لتحديث حالة الطلب'
+          };
+        }
+      }
+
       // Snapshot prior order status & variant text so we can auto-restore / re-deduct per-variant stock
       let priorOrderSnapshot: {
         status: OrderStatus;

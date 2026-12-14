@@ -1345,22 +1345,26 @@ export const LandingPageView: React.FC<Props> = ({
       paymentMethod
     });
 
-    sendOrderToGoogleSheet(effectiveWebhook, {
-      orderId: orderNum,
-      fullName: cleanName,
-      phone: cleanPhone,
-      wilaya: finalWilayaName,
-      commune: finalCommune,
-      deliveryType: effectiveDeliveryType,
-      orderDetails: bundleDetails,
-      statusLabel: 'قيد التأكيد',
-      shippingCost: res.order.shippingFee,
-      productPrice: combinedProductPrice,
-      totalPrice: finalTotalDisplay,
-      discount: activeDiscountAmount,
-      discountReason: appliedPromo?.reason || '',
-      trackingCode: ''
-    });
+    sendOrderToGoogleSheet(
+      effectiveWebhook,
+      {
+        orderId: orderNum,
+        fullName: cleanName,
+        phone: cleanPhone,
+        wilaya: finalWilayaName,
+        commune: finalCommune,
+        deliveryType: effectiveDeliveryType,
+        orderDetails: bundleDetails,
+        statusLabel: 'قيد التأكيد',
+        shippingCost: res.order.shippingFee,
+        productPrice: combinedProductPrice,
+        totalPrice: finalTotalDisplay,
+        discount: activeDiscountAmount,
+        discountReason: appliedPromo?.reason || '',
+        trackingCode: ''
+      },
+      { storeId: store.id, landingPageId: page.id }
+    );
 
     // Record BaridiMob receipt or redirect to Chargily Pay v2 hosted checkout
     if (paymentMethod === 'baridimob') {

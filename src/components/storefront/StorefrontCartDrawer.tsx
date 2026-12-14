@@ -263,8 +263,9 @@ export const StorefrontCartDrawer: React.FC<Props> = ({
       const finalShipping = freeShippingUnlocked ? 0 : currentOrder.shippingFee;
       const finalTotal = finalSubtotal + finalShipping;
 
-      if (store.googleSheetWebhook) {
-        void sendOrderToGoogleSheet(store.googleSheetWebhook, {
+      void sendOrderToGoogleSheet(
+        store.googleSheetWebhook,
+        {
           orderId: currentOrder.orderNumber,
           fullName: fullName.trim(),
           phone: phone.trim(),
@@ -276,8 +277,9 @@ export const StorefrontCartDrawer: React.FC<Props> = ({
           shippingCost: finalShipping,
           productPrice: finalSubtotal,
           totalPrice: finalTotal
-        });
-      }
+        },
+        { storeId: store.id }
+      );
 
       void triggerMerchantOrderAlert({
         storeId: store.id,
