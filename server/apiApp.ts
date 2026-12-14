@@ -2385,8 +2385,8 @@ export function createApiApp(): Express {
       return;
     }
 
-    // Always register a signed confirmation record so links & Meta button replies work seamlessly
-    const confirmRecord = createOrUpdateConfirmationRecord({
+    // Always register a signed confirmation record and await DB persistence before responding (Vercel-safe)
+    const confirmRecord = await createOrUpdateConfirmationRecord({
       storeId,
       storeName,
       orderNumber,
@@ -4282,6 +4282,48 @@ export function createApiApp(): Express {
         return;
       }
 
+      // Prefer atomic Postgres update_order_status RPC (handles both general & variant stock in one transaction)
+      const rpcRes = await fetchJsonWithTimeout(
+        `${adminCreds.url}/rest/v1/rpc/update_order_status`,
+        {
+          method: 'POST',
+          headers: adminCreds.headers,
+          body: JSON.stringify({
+            p_order_id: orderId,
+            p_new_status: newStatus,
+            p_note: note || null,
+            p_tracking_code: trackingCode || null
+          })
+        },
+        7000
+      );
+
+      if (rpcRes.ok) {
+        if (courierProvider || courierLabelUrl) {
+          await fetchJsonWithTimeout(
+            `${adminCreds.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&store_id=eq.${encodeURIComponent(storeId)}`,
+            {
+              method: 'PATCH',
+              headers: adminCreds.headers,
+              body: JSON.stringify({
+                ...(courierProvider ? { courier_provider: courierProvider } : {}),
+                ...(courierLabelUrl ? { courier_label_url: courierLabelUrl } : {}),
+                updated_at: new Date().toISOString()
+              })
+            },
+            5000
+          );
+        }
+        res.json({
+          ok: true,
+          id: orderId,
+          status: newStatus,
+          statusHistory: rpcRes.json?.statusHistory
+        });
+        return;
+      }
+
+      // Fallback when the latest SQL migration hasn't been executed yet
       const prevStatus = String(orderRow.status || 'new');
       const items: any[] = Array.isArray(orderRow.items) ? orderRow.items : [];
       const stockDeltaSign =

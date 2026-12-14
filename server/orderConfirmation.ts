@@ -109,27 +109,27 @@ async function ensureConfirmationsHydrated(): Promise<void> {
   await confirmationsHydrationPromise;
 }
 
-function persistConfirmationsStore() {
-  try {
-    // Keep most recent 1500 confirmation records to avoid unbounded file growth
-    const entries = Object.entries(confirmationRecords);
-    if (entries.length > 1500) {
-      entries
-        .sort(
-          (a, b) =>
-            new Date(b[1].createdAt || 0).getTime() - new Date(a[1].createdAt || 0).getTime()
-        )
-        .slice(1500)
-        .forEach(([k]) => {
-          delete confirmationRecords[k];
-        });
-    }
-    const payload: PersistedConfirmationsStore = { __v: 1, records: confirmationRecords };
-    fs.writeFileSync(CONFIRMATIONS_FILE_PATH, JSON.stringify(payload, null, 2), 'utf8');
-    void writeSupabasePlatformSetting(CONFIRMATIONS_SETTING_KEY, payload);
-  } catch {
-    // non-fatal
+async function persistConfirmationsStore(): Promise<boolean> {
+  // Keep most recent 1500 confirmation records to avoid unbounded growth
+  const entries = Object.entries(confirmationRecords);
+  if (entries.length > 1500) {
+    entries
+      .sort(
+        (a, b) =>
+          new Date(b[1].createdAt || 0).getTime() - new Date(a[1].createdAt || 0).getTime()
+      )
+      .slice(1500)
+      .forEach(([k]) => {
+        delete confirmationRecords[k];
+      });
   }
+  const payload: PersistedConfirmationsStore = { __v: 1, records: confirmationRecords };
+  try {
+    fs.writeFileSync(CONFIRMATIONS_FILE_PATH, JSON.stringify(payload, null, 2), 'utf8');
+  } catch {
+    // non-fatal on read-only serverless filesystems
+  }
+  return writeSupabasePlatformSetting(CONFIRMATIONS_SETTING_KEY, payload);
 }
 
 function makeRecordKey(storeId: string, orderNumber: string): string {
@@ -205,7 +205,7 @@ export function resolvePublicAppOrigin(reqOrigin?: string): string {
   return 'http://localhost:3000';
 }
 
-export function createOrUpdateConfirmationRecord(input: {
+export async function createOrUpdateConfirmationRecord(input: {
   storeId: string;
   storeName?: string;
   orderNumber: string;
@@ -219,7 +219,8 @@ export function createOrUpdateConfirmationRecord(input: {
   paymentMethod?: 'cod' | 'chargily' | 'baridimob';
   baseOrigin?: string;
   isPreview?: boolean;
-}): OrderConfirmationRecord {
+}): Promise<OrderConfirmationRecord> {
+  await ensureConfirmationsHydrated();
   const storeId = String(input.storeId || '').trim();
   const orderNumber = String(input.orderNumber || '').trim().toUpperCase();
   const key = makeRecordKey(storeId, orderNumber);
@@ -255,7 +256,7 @@ export function createOrUpdateConfirmationRecord(input: {
   };
 
   confirmationRecords[key] = record;
-  persistConfirmationsStore();
+  await persistConfirmationsStore();
   return record;
 }
 
@@ -315,17 +316,46 @@ async function syncOrderStatusToSupabase(
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!url || !key || !uuidRe.test(storeId)) return;
 
+  const headers: Record<string, string> = {
+    apikey: key,
+    ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}),
+    'Content-Type': 'application/json',
+    Accept: 'application/json'
+  };
+
   try {
+    // Prefer atomic update_order_status RPC (restores both general & variant stock on cancel and records status_history)
+    const lookupRes = await fetch(
+      `${url}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order_number=eq.${encodeURIComponent(orderNumber)}&select=id&limit=1`,
+      { method: 'GET', headers }
+    );
+    if (lookupRes.ok) {
+      const rows = (await lookupRes.json().catch(() => null)) as Array<{ id?: string }> | null;
+      const orderId = rows?.[0]?.id;
+      if (orderId && uuidRe.test(orderId)) {
+        const rpcRes = await fetch(`${url}/rest/v1/rpc/update_order_status`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            p_order_id: orderId,
+            p_new_status: nextStatus,
+            p_note:
+              nextStatus === 'confirmed'
+                ? 'تم تأكيد الطلب من طرف الزبون عبر رابط التأكيد'
+                : 'تم إلغاء الطلب من طرف الزبون عبر رابط التأكيد',
+            p_tracking_code: null
+          })
+        });
+        if (rpcRes.ok) return;
+      }
+    }
+
+    // Fallback PATCH when the latest SQL migration hasn't been executed yet
     await fetch(
       `${url}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order_number=eq.${encodeURIComponent(orderNumber)}`,
       {
         method: 'PATCH',
-        headers: {
-          apikey: key,
-          ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}),
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
+        headers,
         body: JSON.stringify({
           status: nextStatus,
           updated_at: new Date().toISOString()
@@ -473,7 +503,7 @@ export async function processCustomerOrderDecision(
   record.status = nextStatus;
   record.channel = params.channel;
   record.decidedAt = new Date().toISOString();
-  persistConfirmationsStore();
+  await persistConfirmationsStore();
 
   // Persist status change to Supabase orders table when connected (skip synthetic preview orders)
   if (!record.isPreview) {
@@ -916,7 +946,7 @@ export function mountOrderConfirmationRoutes(
     }
     await ensureConfirmationsHydrated();
     const orderNumber = `TEST-${Math.floor(1000 + Math.random() * 9000)}`;
-    const record = createOrUpdateConfirmationRecord({
+    const record = await createOrUpdateConfirmationRecord({
       storeId,
       storeName: String(req.body?.storeName || 'متجرك التجريبي'),
       orderNumber,
