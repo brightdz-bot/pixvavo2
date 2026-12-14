@@ -2,7 +2,13 @@ import type { Express, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolvePublicAppOrigin } from './orderConfirmation.ts';
+import {
+  deriveSigningSecret,
+  readSupabasePlatformSetting,
+  resolvePublicOriginFromRequest,
+  verifyMerchantAccess,
+  writeSupabasePlatformSetting
+} from './storeAuth.ts';
 
 export type ReviewModerationStatus = 'pending' | 'approved' | 'rejected';
 
@@ -56,11 +62,14 @@ const REVIEWS_FILE_PATH = process.env.VERCEL
   ? '/tmp/.brightdz-customer-reviews.json'
   : path.resolve(process.cwd(), '.brightdz-customer-reviews.json');
 
-const REVIEW_SIGNING_SECRET =
-  (process.env.REVIEW_TOKEN_SECRET ||
-    process.env.ORDER_CONFIRM_SECRET ||
-    process.env.SESSION_SECRET ||
-    '').trim() || 'brightdz_verified_review_hmac_v1';
+const REVIEWS_SETTING_KEY = 'customer_reviews_state';
+
+const REVIEW_SIGNING_SECRET = deriveSigningSecret(
+  'customer_review',
+  'REVIEW_TOKEN_SECRET',
+  'ORDER_CONFIRM_SECRET',
+  'SESSION_SECRET'
+);
 
 const MAX_PHOTO_DATA_URL_LEN = 700_000; // ~500KB binary base64 cap
 
@@ -84,6 +93,36 @@ function loadReviewsStore(): PersistedReviewsFile {
 
 const reviewsStore: PersistedReviewsFile = loadReviewsStore();
 
+let reviewsHydrated = false;
+let reviewsHydrationPromise: Promise<void> | null = null;
+
+async function ensureReviewsHydrated(): Promise<void> {
+  if (reviewsHydrated) return;
+  if (!reviewsHydrationPromise) {
+    reviewsHydrationPromise = (async () => {
+      try {
+        const remote = await readSupabasePlatformSetting<Partial<PersistedReviewsFile>>(
+          REVIEWS_SETTING_KEY
+        );
+        if (remote && typeof remote === 'object') {
+          if (remote.invites && typeof remote.invites === 'object') {
+            reviewsStore.invites = { ...remote.invites, ...reviewsStore.invites };
+          }
+          if (remote.reviews && typeof remote.reviews === 'object') {
+            reviewsStore.reviews = { ...remote.reviews, ...reviewsStore.reviews };
+          }
+        }
+      } catch {
+        // non-fatal
+      } finally {
+        reviewsHydrated = true;
+        reviewsHydrationPromise = null;
+      }
+    })();
+  }
+  await reviewsHydrationPromise;
+}
+
 function persistReviewsStore() {
   try {
     // Keep most recent 2000 invites to avoid unbounded growth
@@ -103,6 +142,7 @@ function persistReviewsStore() {
   } catch {
     // non-fatal
   }
+  void writeSupabasePlatformSetting(REVIEWS_SETTING_KEY, reviewsStore);
 }
 
 function makeInviteKey(storeId: string, orderNumber: string): string {
@@ -173,8 +213,13 @@ function isValidReviewPhoto(raw?: string): string | undefined {
 }
 
 export function mountCustomerReviewRoutes(app: Express) {
+  app.use('/api/reviews', async (_req, _res, next) => {
+    await ensureReviewsHydrated();
+    next();
+  });
+
   // 1. Merchant generates (or retrieves) a signed post-delivery review invite link
-  app.post('/api/reviews/create-link', (req: Request, res: Response) => {
+  app.post('/api/reviews/create-link', async (req: Request, res: Response) => {
     const body = req.body || {};
     const storeId = String(body.storeId || '').trim();
     const orderNumber = String(body.orderNumber || '').trim().toUpperCase();
@@ -183,17 +228,15 @@ export function mountCustomerReviewRoutes(app: Express) {
       return;
     }
 
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     const key = makeInviteKey(storeId, orderNumber);
     const existing = reviewsStore.invites[key];
-    const reqOrigin =
-      String(body.baseOrigin || '').trim() ||
-      (req.headers.origin ? String(req.headers.origin) : '') ||
-      (req.headers.host
-        ? `${String(req.headers['x-forwarded-proto'] || req.protocol || 'http')}://${String(
-            req.headers['x-forwarded-host'] || req.headers.host
-          )}`
-        : '');
-    const origin = resolvePublicAppOrigin(reqOrigin);
+    const origin = resolvePublicOriginFromRequest(req, String(body.baseOrigin || '').trim());
     const token = existing?.token || createReviewToken(storeId, orderNumber);
     const reviewUrl = `${origin}/review?token=${encodeURIComponent(token)}`;
 
@@ -378,10 +421,16 @@ export function mountCustomerReviewRoutes(app: Express) {
   });
 
   // 4. Merchant endpoint: List all submitted customer reviews for a store
-  app.get('/api/reviews/list', (req: Request, res: Response) => {
+  app.get('/api/reviews/list', async (req: Request, res: Response) => {
     const storeId = String(req.query.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
 
@@ -404,7 +453,7 @@ export function mountCustomerReviewRoutes(app: Express) {
   });
 
   // 5. Merchant endpoint: Approve or reject a submitted customer review
-  app.post('/api/reviews/moderate', (req: Request, res: Response) => {
+  app.post('/api/reviews/moderate', async (req: Request, res: Response) => {
     const body = req.body || {};
     const storeId = String(body.storeId || '').trim();
     const reviewId = String(body.reviewId || '').trim();
@@ -412,6 +461,12 @@ export function mountCustomerReviewRoutes(app: Express) {
 
     if (!storeId || !reviewId || !['pending', 'approved', 'rejected'].includes(status)) {
       res.status(400).json({ ok: false, message: 'معطيات المراجعة غير صالحة' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
 
@@ -430,10 +485,22 @@ export function mountCustomerReviewRoutes(app: Express) {
   });
 
   // 6. Merchant endpoint: Permanently delete a review submission
-  app.delete('/api/reviews/:reviewId', (req: Request, res: Response) => {
+  app.delete('/api/reviews/:reviewId', async (req: Request, res: Response) => {
     const reviewId = String(req.params.reviewId || '').trim();
     const storeId = String(req.query.storeId || '').trim();
     const existing = reviewsStore.reviews[reviewId];
+    const targetStoreId = storeId || existing?.storeId || '';
+    if (!targetStoreId) {
+      res.status(404).json({ ok: false, message: 'التقييم غير موجود' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, targetStoreId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     if (!existing || (storeId && existing.storeId !== storeId)) {
       res.status(404).json({ ok: false, message: 'التقييم غير موجود' });
       return;

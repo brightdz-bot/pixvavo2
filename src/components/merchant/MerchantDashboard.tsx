@@ -561,11 +561,16 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         .catch(() => {});
 
       // Keep server runtime cache warm for storefront CAPI / TikTok / auto-WhatsApp / Payments
-      void fetch('/api/integrations/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(apiRes.config)
-      }).catch(() => {});
+      void import('../../services/platformApi')
+        .then(m => m.getMerchantAuthHeaders())
+        .then(authHeaders =>
+          fetch('/api/integrations/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
+            body: JSON.stringify(apiRes.config)
+          })
+        )
+        .catch(() => {});
 
       // Sync store usage snapshot + fetch authoritative plan/suspension state & team count
       const now = new Date();

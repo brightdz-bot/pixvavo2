@@ -41,9 +41,10 @@ export function buildContentSecurityPolicy(options: {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
+    "media-src 'self' data: blob: https:",
     "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://connect.facebook.net https://www.facebook.com https://graph.facebook.com https://analytics.tiktok.com https://business-api.tiktok.com https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com" +
       (isProd ? '' : ' ws://localhost:* ws://127.0.0.1:*'),
-    "frame-src 'self' https://pay.chargily.net",
+    "frame-src 'self' https://pay.chargily.net https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.tiktok.com",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     ...(isProd ? ['upgrade-insecure-requests'] : [])
@@ -78,6 +79,16 @@ function getConfiguredAllowedOrigins(): Set<string> {
       }
     } catch {
       // Ignore malformed APP_URL
+    }
+  }
+  const vercelUrl = String(process.env.VERCEL_URL || '').trim();
+  if (vercelUrl) {
+    try {
+      const withProto = /^https?:\/\//i.test(vercelUrl) ? vercelUrl : `https://${vercelUrl}`;
+      const parsed = new URL(withProto);
+      allowed.add(parsed.origin.toLowerCase());
+    } catch {
+      // Ignore malformed VERCEL_URL
     }
   }
   return allowed;

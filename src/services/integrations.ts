@@ -16,6 +16,7 @@ import {
   validateCustomerName
 } from '../utils/orderValidation';
 import { isValidCustomDomain, normalizeDomainHost } from '../utils/urlRouting';
+import { getMerchantAuthHeaders } from './platformApi';
 
 declare global {
   interface Window {
@@ -432,11 +433,12 @@ async function ensureSheetScriptCapabilities(webhookUrl: string): Promise<{
   }
 
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 6000);
     const res = await fetch('/api/integrations/google-sheet-read', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ webhookUrl: cleanUrl, action: 'list' }),
       signal: ctrl.signal
     });
@@ -728,11 +730,12 @@ export async function fetchAllOrdersFromGoogleSheetDetailed(
   }
 
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 18000);
     const res = await fetch('/api/integrations/google-sheet-read', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ webhookUrl: cleanUrl, action: 'list' }),
       signal: ctrl.signal
     });
@@ -1102,11 +1105,12 @@ export async function fetchAbandonedOrdersFromGoogleSheet(
   }
 
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 16000);
     const res = await fetch('/api/integrations/google-sheet-read', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ webhookUrl: cleanUrl, action: 'list_abandoned' }),
       signal: ctrl.signal
     });
@@ -1305,9 +1309,10 @@ export async function testCourierApi(config: StoreApiConfig): Promise<{
   latencyMs?: number;
 }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/integrations/test-courier', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ storeId: config.storeId, config })
     });
     return await res.json();
@@ -1328,9 +1333,10 @@ export async function createCourierParcel(
   latencyMs?: number;
 }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/courier/create-parcel', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ storeId: config.storeId, config, order })
     });
     return await res.json();
@@ -1351,9 +1357,10 @@ export async function trackCourierParcel(
   latencyMs?: number;
 }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/courier/track-parcel', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ storeId: config.storeId, config, trackingCode })
     });
     return await res.json();
@@ -1369,9 +1376,10 @@ export async function testGoogleSheetApi(webhookUrl: string): Promise<{
   latencyMs?: number;
 }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/integrations/test-google-sheet', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ webhookUrl })
     });
     return await res.json();
@@ -1385,9 +1393,10 @@ export async function testTrackingServerEvent(
   config: StoreApiConfig
 ): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/integrations/track-event', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         storeId: config.storeId,
         config,
@@ -1426,9 +1435,10 @@ export async function sendWhatsAppViaApi(
   config?: StoreApiConfig
 ): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/integrations/send-whatsapp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ ...params, config })
     });
     return await res.json();
@@ -1589,9 +1599,10 @@ export async function getStoreOrderConfirmations(storeId: string): Promise<
 > {
   if (!storeId || typeof fetch === 'undefined') return {};
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch(
       `/api/orders/confirmations?storeId=${encodeURIComponent(storeId)}`,
-      { method: 'GET' }
+      { method: 'GET', headers: authHeaders }
     );
     const data = await res.json().catch(() => null);
     return data?.ok && data?.confirmations ? data.confirmations : {};
@@ -1605,9 +1616,10 @@ export async function createPreviewConfirmationLink(params: {
   storeName: string;
 }): Promise<{ ok: boolean; orderNumber?: string; confirmUrl?: string; message?: string }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/orders/confirmation-preview', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         ...params,
         baseOrigin: typeof window !== 'undefined' ? window.location.origin : ''
@@ -1659,9 +1671,10 @@ export async function testMerchantAlertChannel(params: {
   config: StoreApiConfig;
 }): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const res = await fetch('/api/integrations/test-merchant-alert', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify(params)
     });
     const data = await res.json().catch(() => null);
