@@ -34,6 +34,13 @@ import {
   createSecurityHeadersMiddleware,
   createStrictCorsMiddleware
 } from './securityHeaders.ts';
+import {
+  isSafeGoogleAppsScriptUrl,
+  isSafePublicHttpUrl,
+  resolvePublicOriginFromRequest,
+  UUID_RE,
+  verifyMerchantAccess
+} from './storeAuth.ts';
 
 export type CourierProvider =
   | 'none'
@@ -1065,10 +1072,15 @@ export function createApiApp(): Express {
   });
 
   // Sync merchant store API config to server runtime cache
-  app.post('/api/integrations/config', (req: Request, res: Response) => {
+  app.post('/api/integrations/config', async (req: Request, res: Response) => {
     const cfg = req.body as ServerStoreApiConfig;
     if (!cfg || !cfg.storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
+      return;
+    }
+    const auth = await verifyMerchantAccess(req, cfg.storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
     storeConfigMap.set(cfg.storeId, cfg);
@@ -1079,6 +1091,12 @@ export function createApiApp(): Express {
 
   // 1. Test Courier API Connection
   app.post('/api/integrations/test-courier', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || req.body?.config?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
     const cfg = await resolveConfigAsync(req.body);
     const provider = cfg.courierProvider;
     const apiId = (cfg.courierApiId || '').trim();
@@ -1189,6 +1207,15 @@ export function createApiApp(): Express {
 
   // 2. Create Parcel in Courier API
   app.post('/api/courier/create-parcel', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || req.body?.config?.storeId || req.body?.order?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, {
+      allowStaff: true,
+      allowedStaffRoles: ['order_confirmer']
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
     const cfg = await resolveConfigAsync(req.body);
     const order = req.body?.order;
     const provider = cfg.courierProvider;
@@ -1836,6 +1863,12 @@ export function createApiApp(): Express {
 
   // 3. Track / Pull Parcel Status from Courier API
   app.post('/api/courier/track-parcel', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || req.body?.config?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
     const cfg = await resolveConfigAsync(req.body);
     const trackingCode = String(req.body?.trackingCode || '').trim();
     const provider = cfg.courierProvider;
@@ -1992,9 +2025,27 @@ export function createApiApp(): Express {
 
   // 4. Test Google Sheet Webhook Diagnostics
   app.post('/api/integrations/test-google-sheet', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, {
+      allowStaff: true,
+      requireStoreId: false
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     const webhookUrl = String(req.body?.webhookUrl || '').trim();
     if (!webhookUrl) {
       res.json({ ok: false, latencyMs: 0, message: 'يرجى إدخال رابط Google Apps Script Webhook أولاً' });
+      return;
+    }
+    if (!isSafeGoogleAppsScriptUrl(webhookUrl)) {
+      res.status(400).json({
+        ok: false,
+        latencyMs: 0,
+        message: 'يرجى إدخال رابط Google Apps Script رسمي يبدأ بـ https://script.google.com/'
+      });
       return;
     }
 
@@ -2049,13 +2100,29 @@ export function createApiApp(): Express {
       res.json({ ok: false, data: null, error: 'رابط Google Sheet غير محدد' });
       return;
     }
+    if (!isSafeGoogleAppsScriptUrl(webhookUrl)) {
+      res.status(400).json({
+        ok: false,
+        data: null,
+        error: 'رابط Google Sheet غير مصرح به (يجب أن يكون عبر script.google.com)'
+      });
+      return;
+    }
+    // Bulk reads (list / list_abandoned) are merchant-only; single orderId lookup supports public tracking
+    if (!orderId || action === 'list' || action === 'list_abandoned') {
+      const storeId = String(req.body?.storeId || '').trim();
+      const auth = await verifyMerchantAccess(req, storeId, {
+        allowStaff: true,
+        requireStoreId: false
+      });
+      if (!auth.ok) {
+        res.status(auth.status).json({ ok: false, data: null, code: auth.code, error: auth.message });
+        return;
+      }
+    }
 
     try {
       const target = new URL(webhookUrl);
-      if (target.protocol !== 'https:' && target.protocol !== 'http:') {
-        res.json({ ok: false, data: null, error: 'رابط Google Sheet غير صالح' });
-        return;
-      }
       if (action) target.searchParams.set('action', action);
       if (orderId) target.searchParams.set('orderId', orderId);
       const result = await fetchJsonWithTimeout(
@@ -2284,6 +2351,12 @@ export function createApiApp(): Express {
 
   // 6. WhatsApp API Dispatch & Storefront Auto-Order Hook
   app.post('/api/integrations/send-whatsapp', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || req.body?.config?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
     const cfg = await resolveConfigAsync(req.body);
     const result = await dispatchWhatsAppMessage(cfg, req.body || {});
     res.json(result);
@@ -2325,7 +2398,7 @@ export function createApiApp(): Express {
       total,
       paymentMethod:
         paymentMethod === 'chargily' || paymentMethod === 'baridimob' ? paymentMethod : 'cod',
-      baseOrigin: String(baseOrigin || req.headers.origin || '')
+      baseOrigin: resolvePublicOriginFromRequest(req, String(baseOrigin || '').trim())
     });
 
     if (!cfg) {
@@ -2466,6 +2539,12 @@ export function createApiApp(): Express {
   });
 
   app.post('/api/integrations/test-merchant-alert', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || req.body?.config?.storeId || '').trim();
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
     const rawChannel = String(req.body?.channel || '').trim();
     const channel: MerchantAlertChannel | null =
       rawChannel === 'telegram' || rawChannel === 'whatsapp' || rawChannel === 'sms'
@@ -3471,57 +3550,56 @@ export function createApiApp(): Express {
       return;
     }
 
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     const delSet = deletedAbandonedByStore.get(storeId);
     const cachedItems = Array.from(abandonedByStoreMap.get(storeId)?.values() || []).filter(
       item => !delSet || (!delSet.has(item.sessionId) && !delSet.has(item.id))
     );
-    const isStoreUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId);
-    const hasAuthHeader = Boolean(req.headers.authorization);
+    const isStoreUuid = UUID_RE.test(storeId);
 
-    if (isStoreUuid && hasAuthHeader) {
-      const auth = await verifySupabaseStoreOwner(req, storeId);
-      if (auth.ok) {
-        try {
-          const dbRes = await fetchJsonWithTimeout(
-            `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&order=updated_at.desc&limit=300`,
-            {
-              method: 'GET',
-              headers: auth.restHeaders
-            },
-            8000
+    if (isStoreUuid && auth.supabaseUrl && auth.restHeaders) {
+      try {
+        const dbRes = await fetchJsonWithTimeout(
+          `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&order=updated_at.desc&limit=300`,
+          {
+            method: 'GET',
+            headers: auth.restHeaders
+          },
+          8000
+        );
+        if (dbRes.ok && Array.isArray(dbRes.json)) {
+          // Supabase is authoritative: NEVER resurrect stale RAM items from warm serverless instances
+          const dbItems = dbRes.json
+            .map(mapDbAbandonedRow)
+            .filter(item => !delSet || (!delSet.has(item.sessionId) && !delSet.has(item.id)));
+          const refreshedMap = new Map<string, CachedAbandonedOrder>();
+          dbItems.forEach(item => refreshedMap.set(item.sessionId, item));
+          abandonedByStoreMap.set(storeId, refreshedMap);
+          persistAbandonedOrders();
+          const sorted = dbItems.sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
           );
-          if (dbRes.ok && Array.isArray(dbRes.json)) {
-            // Supabase is authoritative: NEVER resurrect stale RAM items from warm serverless instances
-            const dbItems = dbRes.json
-              .map(mapDbAbandonedRow)
-              .filter(item => !delSet || (!delSet.has(item.sessionId) && !delSet.has(item.id)));
-            const refreshedMap = new Map<string, CachedAbandonedOrder>();
-            dbItems.forEach(item => refreshedMap.set(item.sessionId, item));
-            abandonedByStoreMap.set(storeId, refreshedMap);
-            persistAbandonedOrders();
-            const sorted = dbItems.sort(
-              (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-            );
-            res.json({ ok: true, items: sorted, needsSqlMigration: false, source: 'supabase' });
-            return;
-          }
-          const errText = `${dbRes.text || ''} ${JSON.stringify(dbRes.json || {})}`;
-          const missingTable = /42P01|does not exist|relation .*abandoned_orders|could not find the table/i.test(errText);
-          res.json({
-            ok: true,
-            items: cachedItems.sort(
-              (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-            ),
-            needsSqlMigration: missingTable,
-            source: 'cache'
-          });
+          res.json({ ok: true, items: sorted, needsSqlMigration: false, source: 'supabase' });
           return;
-        } catch {
-          // fall through to cached items
         }
-      } else if (auth.code !== 'missing_service_key') {
-        res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+        const errText = `${dbRes.text || ''} ${JSON.stringify(dbRes.json || {})}`;
+        const missingTable = /42P01|does not exist|relation .*abandoned_orders|could not find the table/i.test(errText);
+        res.json({
+          ok: true,
+          items: cachedItems.sort(
+            (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          ),
+          needsSqlMigration: missingTable,
+          source: 'cache'
+        });
         return;
+      } catch {
+        // fall through to cached items
       }
     }
 
@@ -3553,44 +3631,42 @@ export function createApiApp(): Express {
       return;
     }
 
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     const allowed = new Set(['new', 'contacted', 'recovered', 'dismissed']);
     const nextStatus = allowed.has(status) ? (status as CachedAbandonedOrder['status']) : undefined;
     const nowIso = new Date().toISOString();
 
-    const isStoreUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId);
-    if (isStoreUuid && req.headers.authorization) {
-      const auth = await verifySupabaseStoreOwner(req, storeId);
-      if (!auth.ok && auth.code !== 'missing_service_key') {
-        res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
-        return;
-      }
-      if (auth.ok) {
-        const patch: Record<string, any> = { updated_at: nowIso };
-        if (nextStatus) patch.status = nextStatus;
-        if (recoveredOrderNumber !== undefined) patch.recovered_order_number = recoveredOrderNumber || null;
-        if (contactedAt !== undefined) patch.contacted_at = contactedAt || null;
-        if (notes !== undefined) patch.notes = notes || null;
+    const isStoreUuid = UUID_RE.test(storeId);
+    if (isStoreUuid && auth.supabaseUrl && auth.restHeaders) {
+      const patch: Record<string, any> = { updated_at: nowIso };
+      if (nextStatus) patch.status = nextStatus;
+      if (recoveredOrderNumber !== undefined) patch.recovered_order_number = recoveredOrderNumber || null;
+      if (contactedAt !== undefined) patch.contacted_at = contactedAt || null;
+      if (notes !== undefined) patch.notes = notes || null;
 
-        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const filter = uuidRe.test(id)
-          ? `store_id=eq.${encodeURIComponent(storeId)}&id=eq.${encodeURIComponent(id)}`
-          : `store_id=eq.${encodeURIComponent(storeId)}&session_id=eq.${encodeURIComponent(sessionId)}`;
-        try {
-          await fetchJsonWithTimeout(
-            `${auth.supabaseUrl}/rest/v1/abandoned_orders?${filter}`,
-            {
-              method: 'PATCH',
-              headers: {
-                ...auth.restHeaders,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify(patch)
+      const filter = UUID_RE.test(id)
+        ? `store_id=eq.${encodeURIComponent(storeId)}&id=eq.${encodeURIComponent(id)}`
+        : `store_id=eq.${encodeURIComponent(storeId)}&session_id=eq.${encodeURIComponent(sessionId)}`;
+      try {
+        await fetchJsonWithTimeout(
+          `${auth.supabaseUrl}/rest/v1/abandoned_orders?${filter}`,
+          {
+            method: 'PATCH',
+            headers: {
+              ...auth.restHeaders,
+              'Content-Type': 'application/json'
             },
-            6000
-          );
-        } catch {
-          // non-fatal
-        }
+            body: JSON.stringify(patch)
+          },
+          6000
+        );
+      } catch {
+        // non-fatal
       }
     }
 
@@ -3628,39 +3704,37 @@ export function createApiApp(): Express {
       return;
     }
 
-    const isStoreUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId);
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
+    const isStoreUuid = UUID_RE.test(storeId);
     let deletedFromDb = false;
-    if (isStoreUuid && req.headers.authorization) {
-      const auth = await verifySupabaseStoreOwner(req, storeId);
-      if (!auth.ok && auth.code !== 'missing_service_key') {
-        res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
-        return;
-      }
-      if (auth.ok) {
-        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        const uuidIds = ids.filter(x => uuidRe.test(x));
-        const restHeaders = auth.restHeaders;
-        try {
-          if (uuidIds.length > 0) {
-            const delIdRes = await fetchJsonWithTimeout(
-              `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&id=in.(${uuidIds.join(',')})`,
-              { method: 'DELETE', headers: restHeaders },
-              8000
-            );
-            if (delIdRes.ok) deletedFromDb = true;
-          }
-          if (sessionIds.length > 0) {
-            const encodedSessions = sessionIds.map(s => `"${s.replace(/"/g, '')}"`).join(',');
-            const delSessRes = await fetchJsonWithTimeout(
-              `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&session_id=in.(${encodeURIComponent(encodedSessions)})`,
-              { method: 'DELETE', headers: restHeaders },
-              8000
-            );
-            if (delSessRes.ok) deletedFromDb = true;
-          }
-        } catch {
-          // non-fatal
+    if (isStoreUuid && auth.supabaseUrl && auth.restHeaders) {
+      const uuidIds = ids.filter(x => UUID_RE.test(x));
+      const restHeaders = auth.restHeaders;
+      try {
+        if (uuidIds.length > 0) {
+          const delIdRes = await fetchJsonWithTimeout(
+            `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&id=in.(${uuidIds.join(',')})`,
+            { method: 'DELETE', headers: restHeaders },
+            8000
+          );
+          if (delIdRes.ok) deletedFromDb = true;
         }
+        if (sessionIds.length > 0) {
+          const encodedSessions = sessionIds.map(s => `"${s.replace(/"/g, '')}"`).join(',');
+          const delSessRes = await fetchJsonWithTimeout(
+            `${auth.supabaseUrl}/rest/v1/abandoned_orders?store_id=eq.${encodeURIComponent(storeId)}&session_id=in.(${encodeURIComponent(encodedSessions)})`,
+            { method: 'DELETE', headers: restHeaders },
+            8000
+          );
+          if (delSessRes.ok) deletedFromDb = true;
+        }
+      } catch {
+        // non-fatal
       }
     }
 
@@ -3742,7 +3816,7 @@ export function createApiApp(): Express {
     res.json({ ok: true, matched: false, host: cleanHost });
   });
 
-  // Same-origin image proxy fallback (used automatically when Facebook In-App Browser or external CDNs block direct image requests)
+  // Same-origin image proxy fallback (SSRF-hardened with manual redirect validation & SVG XSS blocking)
   app.get('/api/image-proxy', async (req: Request, res: Response) => {
     const rawUrl = String(req.query?.url || '').trim();
     if (!rawUrl || rawUrl.length > 2048) {
@@ -3750,63 +3824,74 @@ export function createApiApp(): Express {
       return;
     }
 
-    let parsed: URL;
-    try {
-      parsed = new URL(rawUrl);
-    } catch {
-      res.status(400).send('Malformed image URL');
-      return;
-    }
-
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      res.status(400).send('Unsupported protocol');
-      return;
-    }
-
-    const host = parsed.hostname.toLowerCase();
-    const isBlockedHost =
-      !host ||
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-      /^f[cd][0-9a-f]{2}:/i.test(host) ||
-      /^fe80:/i.test(host);
-
-    if (isBlockedHost) {
-      res.status(403).send('Blocked host');
+    const initialCheck = await isSafePublicHttpUrl(rawUrl);
+    if (!initialCheck.ok || !initialCheck.parsed) {
+      res.status(initialCheck.reason === 'Malformed URL' || initialCheck.reason === 'Unsupported protocol' ? 400 : 403)
+        .send(initialCheck.reason || 'Blocked host');
       return;
     }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9000);
     try {
-      const upstream = await fetch(parsed.toString(), {
-        method: 'GET',
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
-        }
-      });
+      let currentUrl = initialCheck.parsed;
+      let upstream: globalThis.Response | null = null;
+      const MAX_REDIRECTS = 3;
 
-      if (!upstream.ok) {
-        res.status(upstream.status === 404 ? 404 : 502).send('Image fetch failed');
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        if (/\.svg(\?|$)/i.test(currentUrl.pathname)) {
+          res.status(415).send('SVG images are not allowed');
+          return;
+        }
+
+        const resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'image/avif,image/webp,image/apng,image/jpeg,image/png,image/gif,*/*;q=0.5'
+          }
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          if (!location || hop === MAX_REDIRECTS) {
+            res.status(502).send('Too many redirects');
+            return;
+          }
+          const nextAbsUrl = new URL(location, currentUrl).toString();
+          const hopCheck = await isSafePublicHttpUrl(nextAbsUrl);
+          if (!hopCheck.ok || !hopCheck.parsed) {
+            res.status(403).send('Blocked redirect host');
+            return;
+          }
+          currentUrl = hopCheck.parsed;
+          continue;
+        }
+
+        upstream = resp;
+        break;
+      }
+
+      if (!upstream || !upstream.ok) {
+        res.status(upstream?.status === 404 ? 404 : 502).send('Image fetch failed');
         return;
       }
 
       const contentType = String(upstream.headers.get('content-type') || '').toLowerCase();
-      const looksLikeImagePath = /\.(jpe?g|png|webp|gif|avif|bmp|ico|svg)(\?|$)/i.test(parsed.pathname);
-      if (!contentType.startsWith('image/') && !(looksLikeImagePath && contentType.includes('octet-stream'))) {
-        res.status(415).send('Not an image');
+      if (contentType.includes('svg')) {
+        res.status(415).send('SVG images are not allowed');
+        return;
+      }
+
+      const safeRasterMime = /^image\/(jpeg|jpg|png|webp|gif|avif|bmp|x-icon|vnd\.microsoft\.icon)\b/i.test(
+        contentType
+      );
+      const looksLikeRasterPath = /\.(jpe?g|png|webp|gif|avif|bmp|ico)(\?|$)/i.test(currentUrl.pathname);
+      if (!safeRasterMime && !(looksLikeRasterPath && contentType.includes('octet-stream'))) {
+        res.status(415).send('Not a supported raster image');
         return;
       }
 
@@ -3822,8 +3907,10 @@ export function createApiApp(): Express {
         return;
       }
 
-      const finalType = contentType.startsWith('image/') ? contentType : 'image/jpeg';
+      const finalType = safeRasterMime ? contentType.split(';')[0].trim() : 'image/jpeg';
       res.setHeader('Content-Type', finalType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
       res.setHeader(
         'Cache-Control',
         'public, max-age=604800, s-maxage=604800, stale-while-revalidate=86400'
@@ -3838,25 +3925,19 @@ export function createApiApp(): Express {
   });
 
   // Atomically append an Order Bump or 1-Click Post-Purchase Upsell to a freshly created order (status='new')
+  // Always validates enabled status, title, and price server-side against the order's landing_page config.
   app.post('/api/orders/append-addon', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();
     const orderNumber = String(req.body?.orderNumber || '').replace(/^#/, '').trim().toUpperCase();
     const kind = req.body?.kind === 'bump' ? 'bump' : 'upsell';
-    const title = String(req.body?.title || '').trim().slice(0, 160);
-    const price = Math.max(0, Math.round(Number(req.body?.price) || 0));
-    const imageUrl = req.body?.imageUrl ? String(req.body.imageUrl).trim().slice(0, 1024) : undefined;
-    const targetLandingPageId = req.body?.targetLandingPageId
-      ? String(req.body.targetLandingPageId).trim()
-      : undefined;
 
-    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!uuidRe.test(storeId) || !orderNumber || !title || price <= 0 || price > 500000) {
+    if (!UUID_RE.test(storeId) || !orderNumber) {
       res.status(400).json({ ok: false, message: 'بيانات العرض الإضافي غير صالحة' });
       return;
     }
 
     const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
     if (!supabaseUrl || !serviceRoleKey) {
       res.status(503).json({ ok: false, code: 'missing_service_key', message: 'Supabase service key not configured' });
       return;
@@ -3889,6 +3970,42 @@ export function createApiApp(): Express {
       const createdTs = new Date(row.created_at || 0).getTime();
       if (createdTs > 0 && Date.now() - createdTs > 20 * 60 * 1000) {
         res.status(409).json({ ok: false, message: 'انتهت مهلة إضافة العرض الإضافي لهذا الطلب' });
+        return;
+      }
+
+      // Authoritative server-side verification against the order's landing page configuration
+      const landingPageId = String(row.landing_page_id || '').trim();
+      if (!UUID_RE.test(landingPageId)) {
+        res.status(403).json({ ok: false, message: 'العرض الإضافي غير متاح لهذا النوع من الطلبات' });
+        return;
+      }
+
+      const pageLookup = await fetchJsonWithTimeout(
+        `${supabaseUrl}/rest/v1/landing_pages?id=eq.${encodeURIComponent(landingPageId)}&store_id=eq.${encodeURIComponent(storeId)}&select=id,integrations&limit=1`,
+        { method: 'GET', headers: restHeaders },
+        7000
+      );
+      const pageRow = pageLookup.ok && Array.isArray(pageLookup.json) ? pageLookup.json[0] : null;
+      const integrations = (pageRow?.integrations && typeof pageRow.integrations === 'object'
+        ? pageRow.integrations
+        : {}) as Record<string, any>;
+      const addonCfg = kind === 'bump' ? integrations.orderBump : integrations.postPurchaseUpsell;
+
+      if (!addonCfg || addonCfg.enabled !== true) {
+        res.status(403).json({ ok: false, message: 'هذا العرض الإضافي غير مفعّل على صفحة المنتج' });
+        return;
+      }
+
+      const title = String(addonCfg.title || '').trim().slice(0, 160);
+      const price = Math.max(0, Math.round(Number(addonCfg.price) || 0));
+      const imageUrl = addonCfg.imageUrl ? String(addonCfg.imageUrl).trim().slice(0, 1024) : undefined;
+      const targetLandingPageId =
+        kind === 'upsell' && addonCfg.targetLandingPageId
+          ? String(addonCfg.targetLandingPageId).trim()
+          : undefined;
+
+      if (!title || price <= 0 || price > 500000) {
+        res.status(400).json({ ok: false, message: 'إعدادات العرض الإضافي على صفحة المنتج غير مكتملة' });
         return;
       }
 

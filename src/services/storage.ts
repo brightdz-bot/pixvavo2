@@ -1710,12 +1710,12 @@ class StorageService {
         }
       }
 
-      const { data, error } = await supabase.rpc('place_order', {
+      const baseRpcPayload = {
         p_store_id: params.storeId,
         p_customer_name: cleanCustomerName,
         p_customer_phone: cleanCustomerPhone,
-        p_wilaya_id: params.wilayaId,
-        p_wilaya_name: params.wilayaName,
+        p_wilaya_id: params.wilayaId || '16',
+        p_wilaya_name: params.wilayaName || 'الجزائر العاصمة',
         p_address: params.address,
         p_items: params.items || [],
         p_notes: mergedNotes || null,
@@ -1723,33 +1723,29 @@ class StorageService {
         p_offer_id: params.offerId || null,
         p_commune: params.commune || null,
         p_delivery_type: deliveryType
+      };
+
+      let { data, error } = await supabase.rpc('place_order', {
+        ...baseRpcPayload,
+        p_promo_code: params.promoCode?.trim() || null,
+        p_variant_label: params.variantLabel?.trim() || null
       });
+
+      // Backwards-compatible fallback if Supabase DB has not yet applied the 14-arg place_order migration
+      if (
+        error &&
+        /PGRST202|Could not find the function|schema cache/i.test(
+          `${error.code || ''} ${error.message || ''}`
+        )
+      ) {
+        const legacyRes = await supabase.rpc('place_order', baseRpcPayload);
+        data = legacyRes.data;
+        error = legacyRes.error;
+      }
 
       if (error) {
         console.error('Supabase place_order RPC error:', error);
         return { success: false, error: error.message };
-      }
-
-      // Deduct independent per-variant stock in landing_pages.integrations JSONB
-      if (supaPageForStock && params.variantLabel?.trim()) {
-        const { updatedPage, changed } = adjustLandingPageVariantStocks(
-          supaPageForStock,
-          params.variantLabel,
-          -supaBundleQty
-        );
-        if (changed) {
-          try {
-            await supabase
-              .from('landing_pages')
-              .update({
-                integrations: updatedPage.integrations,
-                updated_at: new Date().toISOString()
-              })
-              .eq('id', supaPageForStock.id);
-          } catch {
-            // best-effort for anon clients under strict RLS
-          }
-        }
       }
 
       let createdOrder: Order = {
@@ -3134,9 +3130,11 @@ class StorageService {
 
     // Sync server runtime cache so storefront CAPI / TikTok / auto-WhatsApp work server-side
     try {
+      const { getMerchantAuthHeaders } = await import('./platformApi');
+      const authHeaders = await getMerchantAuthHeaders();
       await fetch('/api/integrations/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify(cleanConfig)
       });
     } catch {

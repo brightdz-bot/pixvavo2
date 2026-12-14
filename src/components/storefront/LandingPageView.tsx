@@ -1170,7 +1170,7 @@ export const LandingPageView: React.FC<Props> = ({
       cleanPhone = phoneCheck.normalized;
     }
 
-    const finalWilayaId = showFieldWilaya ? selectedWilaya.id : '';
+    const finalWilayaId = showFieldWilaya ? selectedWilaya.id : selectedWilaya?.id || '16';
     const finalWilayaName = showFieldWilaya ? selectedWilaya.nameAr : 'غير محدد';
     const finalCommune = showFieldCommune
       ? showFieldWilaya

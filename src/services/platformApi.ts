@@ -6,10 +6,37 @@ import type {
   SubscriptionRequest,
   TeamMember
 } from '../types';
+import { supabase } from './supabaseClient';
 
-// Session tokens stay strictly in JS memory (never written to localStorage/sessionStorage)
-let ownerBearerToken: string | null = null;
-let staffBearerToken: string | null = null;
+const OWNER_TOKEN_STORAGE_KEY = 'brightdz_owner_session_token';
+const STAFF_TOKEN_STORAGE_KEY = 'brightdz_staff_session_token';
+
+function readSessionToken(key: string): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const val = window.sessionStorage.getItem(key);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionToken(key: string, token: string | null): void {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    if (token && token.trim()) {
+      window.sessionStorage.setItem(key, token.trim());
+    } else {
+      window.sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+// Session tokens are tab-scoped in sessionStorage (survive page reload, cleared on tab close)
+let ownerBearerToken: string | null = readSessionToken(OWNER_TOKEN_STORAGE_KEY);
+let staffBearerToken: string | null = readSessionToken(STAFF_TOKEN_STORAGE_KEY);
 
 export function getOwnerToken(): string | null {
   return ownerBearerToken;
@@ -17,6 +44,7 @@ export function getOwnerToken(): string | null {
 
 export function setOwnerToken(token: string | null): void {
   ownerBearerToken = token;
+  writeSessionToken(OWNER_TOKEN_STORAGE_KEY, token);
 }
 
 export function getStaffToken(): string | null {
@@ -25,12 +53,34 @@ export function getStaffToken(): string | null {
 
 export function setStaffToken(token: string | null): void {
   staffBearerToken = token;
+  writeSessionToken(STAFF_TOKEN_STORAGE_KEY, token);
+}
+
+export async function getMerchantAuthHeaders(): Promise<Record<string, string>> {
+  if (staffBearerToken) {
+    return { Authorization: `Bearer ${staffBearerToken}` };
+  }
+  if (supabase) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data?.session?.access_token;
+      if (accessToken) {
+        return { Authorization: `Bearer ${accessToken}` };
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (ownerBearerToken) {
+    return { Authorization: `Bearer ${ownerBearerToken}` };
+  }
+  return {};
 }
 
 async function apiJson<T = any>(
   url: string,
   options: RequestInit = {},
-  authKind: 'none' | 'owner' | 'staff' = 'none'
+  authKind: 'none' | 'owner' | 'staff' | 'merchant' = 'none'
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -40,6 +90,11 @@ async function apiJson<T = any>(
     headers.Authorization = `Bearer ${ownerBearerToken}`;
   } else if (authKind === 'staff' && staffBearerToken) {
     headers.Authorization = `Bearer ${staffBearerToken}`;
+  } else if (authKind === 'merchant' && !headers.Authorization) {
+    const merchantHeaders = await getMerchantAuthHeaders();
+    if (merchantHeaders.Authorization) {
+      headers.Authorization = merchantHeaders.Authorization;
+    }
   }
 
   const res = await fetch(url, { cache: 'no-store', ...options, headers });
@@ -98,7 +153,7 @@ export const platformApi = {
     try {
       const res = await apiJson<any>('/api/owner/session', { method: 'GET', cache: 'no-store' }, 'owner');
       if (!res.ok) {
-        ownerBearerToken = null;
+        setOwnerToken(null);
       }
       return res;
     } catch {
@@ -119,7 +174,7 @@ export const platformApi = {
       body: JSON.stringify({ email, password })
     });
     if (res.ok && res.token) {
-      ownerBearerToken = res.token;
+      setOwnerToken(res.token);
     }
     return res;
   },
@@ -138,7 +193,7 @@ export const platformApi = {
       body: JSON.stringify({ email, password })
     });
     if (res.ok && res.token) {
-      ownerBearerToken = res.token;
+      setOwnerToken(res.token);
     }
     return res;
   },
@@ -162,7 +217,7 @@ export const platformApi = {
       'owner'
     );
     if (res.ok && res.token) {
-      ownerBearerToken = res.token;
+      setOwnerToken(res.token);
     }
     return res;
   },
@@ -173,7 +228,7 @@ export const platformApi = {
     } catch {
       // ignore
     } finally {
-      ownerBearerToken = null;
+      setOwnerToken(null);
     }
   },
 
@@ -279,10 +334,14 @@ export const platformApi = {
     createdAt?: string;
   }): Promise<{ ok: boolean; store?: PlatformStoreOverview; plan?: Plan }> {
     try {
-      return await apiJson('/api/billing/sync-store', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
+      return await apiJson(
+        '/api/billing/sync-store',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        },
+        'merchant'
+      );
     } catch {
       return { ok: false };
     }
@@ -297,7 +356,11 @@ export const platformApi = {
     paymentSettings?: PlatformPaymentSettings;
   }> {
     try {
-      return await apiJson(`/api/billing/store-status?storeId=${encodeURIComponent(storeId)}`);
+      return await apiJson(
+        `/api/billing/store-status?storeId=${encodeURIComponent(storeId)}`,
+        { method: 'GET' },
+        'merchant'
+      );
     } catch {
       return { ok: false };
     }
@@ -319,15 +382,23 @@ export const platformApi = {
     checkoutUrl?: string;
     message?: string;
   }> {
-    return apiJson('/api/billing/request', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    return apiJson(
+      '/api/billing/request',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      'merchant'
+    );
   },
 
   // ── Team & Role-Based Access Control ──
   async getTeamMembers(storeId: string): Promise<{ ok: boolean; members?: TeamMember[]; message?: string }> {
-    return apiJson(`/api/team/members?storeId=${encodeURIComponent(storeId)}`, { method: 'GET' });
+    return apiJson(
+      `/api/team/members?storeId=${encodeURIComponent(storeId)}`,
+      { method: 'GET' },
+      'merchant'
+    );
   },
 
   async createTeamMember(payload: {
@@ -337,10 +408,14 @@ export const platformApi = {
     password: string;
     role: Exclude<StaffRole, 'owner'>;
   }): Promise<{ ok: boolean; member?: TeamMember; code?: string; message?: string }> {
-    return apiJson('/api/team/members', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    return apiJson(
+      '/api/team/members',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      'merchant'
+    );
   },
 
   async updateTeamMember(
@@ -352,16 +427,21 @@ export const platformApi = {
       password?: string;
     }
   ): Promise<{ ok: boolean; member?: TeamMember; message?: string }> {
-    return apiJson(`/api/team/members/${encodeURIComponent(memberId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload)
-    });
+    return apiJson(
+      `/api/team/members/${encodeURIComponent(memberId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      },
+      'merchant'
+    );
   },
 
   async deleteTeamMember(memberId: string, storeId: string): Promise<{ ok: boolean; message?: string }> {
     return apiJson(
       `/api/team/members/${encodeURIComponent(memberId)}?storeId=${encodeURIComponent(storeId)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE' },
+      'merchant'
     );
   },
 
@@ -376,9 +456,22 @@ export const platformApi = {
       body: JSON.stringify({ email, password, storeId })
     });
     if (res.ok && res.token) {
-      staffBearerToken = res.token;
+      setStaffToken(res.token);
     }
     return res;
+  },
+
+  async checkStaffSession(): Promise<{ ok: boolean; member?: TeamMember }> {
+    if (!staffBearerToken) return { ok: false };
+    try {
+      const res = await apiJson<any>('/api/team/me', { method: 'GET' }, 'staff');
+      if (!res?.ok) {
+        setStaffToken(null);
+      }
+      return res;
+    } catch {
+      return { ok: false };
+    }
   },
 
   async logoutStaff(): Promise<void> {
@@ -387,7 +480,7 @@ export const platformApi = {
     } catch {
       // ignore
     } finally {
-      staffBearerToken = null;
+      setStaffToken(null);
     }
   },
 
@@ -424,10 +517,14 @@ export const platformApi = {
     orderNumber: string;
     paymentStatus: 'paid' | 'failed' | 'pending_verification';
   }): Promise<{ ok: boolean; message?: string }> {
-    return apiJson('/api/payments/verify', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
+    return apiJson(
+      '/api/payments/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      'merchant'
+    );
   },
 
   async getStorePaymentsLedger(storeId: string): Promise<
@@ -445,7 +542,9 @@ export const platformApi = {
   > {
     try {
       const res = await apiJson<any>(
-        `/api/payments/store-ledger?storeId=${encodeURIComponent(storeId)}`
+        `/api/payments/store-ledger?storeId=${encodeURIComponent(storeId)}`,
+        { method: 'GET' },
+        'merchant'
       );
       return res?.ok && res?.payments ? res.payments : {};
     } catch {

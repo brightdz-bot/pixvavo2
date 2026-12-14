@@ -1,6 +1,7 @@
 import type { CustomerReviewStatus, CustomerReviewSubmission, LandingPage, Order, Store } from '../types';
 import { buildStoreBaseOrigin } from '../utils/urlRouting';
 import { resizeImageToDataUrl } from './branding';
+import { getMerchantAuthHeaders } from './platformApi';
 
 export interface PublicReviewInvite {
   storeName: string;
@@ -66,9 +67,10 @@ export async function createPostDeliveryReviewLink(params: {
   const productImageUrl = landingPage?.mainImage || order.items?.[0]?.imageUrl || '';
 
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const resp = await fetch('/api/reviews/create-link', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         storeId: store.id,
         storeName: store.name,
@@ -143,7 +145,10 @@ export async function fetchStoreCustomerReviews(storeId: string): Promise<{
   invites: Array<{ orderNumber: string; reviewUrl: string; submitted: boolean }>;
 }> {
   try {
-    const resp = await fetch(`/api/reviews/list?storeId=${encodeURIComponent(storeId)}`);
+    const authHeaders = await getMerchantAuthHeaders();
+    const resp = await fetch(`/api/reviews/list?storeId=${encodeURIComponent(storeId)}`, {
+      headers: authHeaders
+    });
     const data = await resp.json();
     if (!resp.ok || !data?.ok) {
       return { ok: false, reviews: [], invites: [] };
@@ -164,9 +169,10 @@ export async function moderateStoreCustomerReview(
   status: CustomerReviewStatus
 ): Promise<{ ok: boolean; review?: CustomerReviewSubmission; message?: string }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const resp = await fetch('/api/reviews/moderate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ storeId, reviewId, status })
     });
     const data = await resp.json();
@@ -184,9 +190,10 @@ export async function deleteStoreCustomerReview(
   reviewId: string
 ): Promise<{ ok: boolean }> {
   try {
+    const authHeaders = await getMerchantAuthHeaders();
     const resp = await fetch(
       `/api/reviews/${encodeURIComponent(reviewId)}?storeId=${encodeURIComponent(storeId)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE', headers: authHeaders }
     );
     const data = await resp.json();
     return { ok: Boolean(resp.ok && data?.ok) };

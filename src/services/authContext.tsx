@@ -145,8 +145,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (session?.user && mounted) {
               await loadSupabaseUserData(session.user.id, session.user.email || '');
             } else if (mounted) {
-              setCurrentUser(null);
-              setActiveRole('visitor');
+              const staffCheck = await platformApi.checkStaffSession();
+              if (staffCheck.ok && staffCheck.member && mounted) {
+                setActiveStaffMember(staffCheck.member);
+                setCurrentUser({
+                  id: staffCheck.member.id,
+                  name: staffCheck.member.name,
+                  email: staffCheck.member.email,
+                  role: 'merchant',
+                  storeId: staffCheck.member.storeId
+                });
+                setActiveRole('merchant');
+                const matchedStore = await storage.getStoreById(staffCheck.member.storeId);
+                if (matchedStore && mounted) {
+                  setCurrentStore(matchedStore);
+                  setCurrentSubdomain(matchedStore.subdomain);
+                }
+              } else if (mounted) {
+                setCurrentUser(null);
+                setActiveRole('visitor');
+              }
             }
           } else {
             // Public storefront / owner routes: render immediately without waiting for merchant auth;
@@ -378,9 +396,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!cleanName || cleanName.length < 2) {
       return { success: false, error: 'يرجى إدخال اسم صحيح للمتجر' };
     }
-    const cleanSubdomain = params.subdomain.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
-    if (!cleanSubdomain || cleanSubdomain.length < 3) {
-      return { success: false, error: 'يجب أن يتكون معرف المتجر من 3 أحرف إنجليزية أو أرقام على الأقل' };
+    const cleanSubdomain = params.subdomain
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/^-+|-+$/g, '');
+    const reservedSubdomains = new Set([
+      'www',
+      'admin',
+      'api',
+      'app',
+      'mail',
+      'dashboard',
+      'support',
+      'static',
+      'dokani'
+    ]);
+    if (
+      !cleanSubdomain ||
+      cleanSubdomain.length < 3 ||
+      cleanSubdomain.length > 30 ||
+      !/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(cleanSubdomain) ||
+      reservedSubdomains.has(cleanSubdomain)
+    ) {
+      return {
+        success: false,
+        error:
+          'معرّف المتجر يجب أن يتكون من 3 إلى 30 حرفاً إنجليزياً أو رقماً (بدون شرطة في البداية أو النهاية وبعيداً عن الأسماء المحجوزة)'
+      };
     }
     const normalizedDomain = normalizeDomainHost(params.customDomain || '');
     if (params.customDomain?.trim() && !isValidCustomDomain(normalizedDomain)) {
@@ -397,8 +440,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       announcementText: 'توصيل سريع لكافة الـ 58 ولاية | الدفع بعد المعاينة والإستلام',
       brandColor: '#754b2d',
       freeShippingThreshold: 0,
-      planId: 'plan_pro',
-      status: 'active',
+      planId: 'plan_free',
+      status: 'trial',
       phone: params.phone.trim(),
       defaultWhatsapp: params.phone.trim(),
       createdAt: new Date().toISOString(),

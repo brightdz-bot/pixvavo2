@@ -4,6 +4,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_PLATFORM_PLANS } from '../src/data/plans.ts';
+import {
+  deriveSigningSecret,
+  registerSignedSessionVerifier,
+  resolvePublicOriginFromRequest,
+  verifyMerchantAccess
+} from './storeAuth.ts';
 import type {
   Plan,
   PlatformPaymentSettings,
@@ -76,8 +82,7 @@ const PLATFORM_STATE_PATH = process.env.VERCEL
   ? '/tmp/.brightdz-platform-state.json'
   : path.resolve(process.cwd(), '.brightdz-platform-state.json');
 
-const SESSION_SIGNING_SECRET =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_SIGNING_SECRET = deriveSigningSecret('session', 'SESSION_SECRET');
 
 const revokedTokens = new Set<string>();
 const rateLimitBuckets = new Map<string, number[]>();
@@ -221,6 +226,8 @@ function verifySignedToken(rawHeader?: string): SessionPayload | null {
     return null;
   }
 }
+
+registerSignedSessionVerifier(verifySignedToken);
 
 function loadPlatformState(): PersistedPlatformState {
   const defaults: PersistedPlatformState = {
@@ -1526,10 +1533,16 @@ export function mountPlatformRoutes(
     });
   });
 
-  app.post('/api/billing/sync-store', (req: Request, res: Response) => {
+  app.post('/api/billing/sync-store', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
 
@@ -1574,10 +1587,16 @@ export function mountPlatformRoutes(
     });
   });
 
-  app.get('/api/billing/store-status', (req: Request, res: Response) => {
+  app.get('/api/billing/store-status', async (req: Request, res: Response) => {
     const storeId = String(req.query?.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
 
@@ -1615,6 +1634,12 @@ export function mountPlatformRoutes(
     const plan = platformState.plans.find(p => p.id === planId);
     if (!storeId || !plan) {
       res.status(400).json({ ok: false, message: 'بيانات المتجر أو الباقة غير مكتملة' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
 
@@ -1658,10 +1683,18 @@ export function mountPlatformRoutes(
         mode === 'live'
           ? 'https://pay.chargily.net/api/v2/checkouts'
           : 'https://pay.chargily.net/test/api/v2/checkouts';
+      const publicOrigin = resolvePublicOriginFromRequest(req);
       const rawReturnUrl = String(req.body?.returnUrl || '').trim();
       const safeReturnUrl = isSafeHttpUrl(rawReturnUrl)
         ? rawReturnUrl
-        : `${(process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '')}/banana`;
+        : `${publicOrigin}/banana`;
+
+      const buildReturnWithParams = (base: string, params: Record<string, string>) => {
+        const u = new URL(base);
+        Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+        return u.toString();
+      };
+      const webhookUrl = `${publicOrigin}/api/payments/chargily/webhook?scope=subscription&storeId=${encodeURIComponent(storeId)}`;
 
       try {
         const upstream = await fetch(baseUrl, {
@@ -1675,8 +1708,9 @@ export function mountPlatformRoutes(
             amount: plan.priceDZD,
             currency: 'dzd',
             description: `اشتراك ${plan.nameAr} - ${requestRecord.storeName}`,
-            success_url: `${safeReturnUrl}?billing=success&plan=${encodeURIComponent(plan.id)}`,
-            failure_url: `${safeReturnUrl}?billing=failed`,
+            success_url: buildReturnWithParams(safeReturnUrl, { billing: 'success', plan: plan.id }),
+            failure_url: buildReturnWithParams(safeReturnUrl, { billing: 'failed' }),
+            webhook_endpoint: webhookUrl,
             metadata: {
               scope: 'subscription',
               storeId,
@@ -1727,16 +1761,22 @@ export function mountPlatformRoutes(
   // =========================================================================
   // 3. TEAM & ROLE-BASED ACCESS CONTROL (/api/team/*)
   // =========================================================================
-  app.get('/api/team/members', (req: Request, res: Response) => {
+  app.get('/api/team/members', async (req: Request, res: Response) => {
     const storeId = String(req.query?.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
       return;
     }
-    // Reject staff tokens from reading team management list
-    const staffSession = verifySignedToken(req.headers.authorization);
-    if (staffSession && staffSession.kind === 'staff') {
-      res.status(403).json({ ok: false, message: 'إدارة الفريق متاحة لمالك المتجر فقط' });
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({
+        ok: false,
+        code: auth.code,
+        message:
+          auth.code === 'staff_forbidden'
+            ? 'إدارة الفريق متاحة لمالك المتجر فقط'
+            : auth.message
+      });
       return;
     }
     const members = platformState.teamMembers
@@ -1745,13 +1785,7 @@ export function mountPlatformRoutes(
     res.json({ ok: true, members });
   });
 
-  app.post('/api/team/members', (req: Request, res: Response) => {
-    const staffSession = verifySignedToken(req.headers.authorization);
-    if (staffSession && staffSession.kind === 'staff') {
-      res.status(403).json({ ok: false, message: 'إضافة أعضاء الفريق متاحة لمالك المتجر فقط' });
-      return;
-    }
-
+  app.post('/api/team/members', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();
     const name = String(req.body?.name || '').trim().slice(0, 100);
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1763,6 +1797,20 @@ export function mountPlatformRoutes(
       res.status(400).json({ ok: false, message: 'يرجى إدخال اسم الموظف وبريده الإلكتروني بشكل صحيح' });
       return;
     }
+
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({
+        ok: false,
+        code: auth.code,
+        message:
+          auth.code === 'staff_forbidden'
+            ? 'إضافة أعضاء الفريق متاحة لمالك المتجر فقط'
+            : auth.message
+      });
+      return;
+    }
+
     if (password.length < 6) {
       res.status(400).json({ ok: false, message: 'يجب أن تتكون كلمة مرور الموظف من 6 أحرف على الأقل' });
       return;
@@ -1817,18 +1865,31 @@ export function mountPlatformRoutes(
     res.json({ ok: true, member: sanitizeTeamMember(member) });
   });
 
-  app.patch('/api/team/members/:memberId', (req: Request, res: Response) => {
-    const staffSession = verifySignedToken(req.headers.authorization);
-    if (staffSession && staffSession.kind === 'staff') {
-      res.status(403).json({ ok: false, message: 'تعديل الصلاحيات متاح لمالك المتجر فقط' });
+  app.patch('/api/team/members/:memberId', async (req: Request, res: Response) => {
+    const memberId = String(req.params.memberId || '').trim();
+    const requestedStoreId = String(req.body?.storeId || '').trim();
+    const member = platformState.teamMembers.find(
+      m => m.id === memberId && (!requestedStoreId || m.storeId === requestedStoreId)
+    );
+    const targetStoreId = requestedStoreId || member?.storeId || '';
+    if (!targetStoreId) {
+      res.status(404).json({ ok: false, message: 'عضو الفريق غير موجود' });
       return;
     }
 
-    const memberId = String(req.params.memberId || '').trim();
-    const storeId = String(req.body?.storeId || '').trim();
-    const member = platformState.teamMembers.find(
-      m => m.id === memberId && (!storeId || m.storeId === storeId)
-    );
+    const auth = await verifyMerchantAccess(req, targetStoreId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({
+        ok: false,
+        code: auth.code,
+        message:
+          auth.code === 'staff_forbidden'
+            ? 'تعديل الصلاحيات متاح لمالك المتجر فقط'
+            : auth.message
+      });
+      return;
+    }
+
     if (!member) {
       res.status(404).json({ ok: false, message: 'عضو الفريق غير موجود' });
       return;
@@ -1854,18 +1915,31 @@ export function mountPlatformRoutes(
     res.json({ ok: true, member: sanitizeTeamMember(member) });
   });
 
-  app.delete('/api/team/members/:memberId', (req: Request, res: Response) => {
-    const staffSession = verifySignedToken(req.headers.authorization);
-    if (staffSession && staffSession.kind === 'staff') {
-      res.status(403).json({ ok: false, message: 'حذف أعضاء الفريق متاح لمالك المتجر فقط' });
+  app.delete('/api/team/members/:memberId', async (req: Request, res: Response) => {
+    const memberId = String(req.params.memberId || '').trim();
+    const requestedStoreId = String(req.query?.storeId || '').trim();
+    const idx = platformState.teamMembers.findIndex(
+      m => m.id === memberId && (!requestedStoreId || m.storeId === requestedStoreId)
+    );
+    const targetStoreId = requestedStoreId || (idx !== -1 ? platformState.teamMembers[idx].storeId : '');
+    if (!targetStoreId) {
+      res.status(404).json({ ok: false, message: 'عضو الفريق غير موجود' });
       return;
     }
 
-    const memberId = String(req.params.memberId || '').trim();
-    const storeId = String(req.query?.storeId || '').trim();
-    const idx = platformState.teamMembers.findIndex(
-      m => m.id === memberId && (!storeId || m.storeId === storeId)
-    );
+    const auth = await verifyMerchantAccess(req, targetStoreId, { allowStaff: false });
+    if (!auth.ok) {
+      res.status(auth.status).json({
+        ok: false,
+        code: auth.code,
+        message:
+          auth.code === 'staff_forbidden'
+            ? 'حذف أعضاء الفريق متاح لمالك المتجر فقط'
+            : auth.message
+      });
+      return;
+    }
+
     if (idx === -1) {
       res.status(404).json({ ok: false, message: 'عضو الفريق غير موجود' });
       return;
@@ -2002,7 +2076,7 @@ export function mountPlatformRoutes(
         ? 'https://pay.chargily.net/api/v2/checkouts'
         : 'https://pay.chargily.net/test/api/v2/checkouts';
 
-    const fallbackOrigin = (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+    const fallbackOrigin = resolvePublicOriginFromRequest(req);
     const safeSuccessUrl = isSafeHttpUrl(successUrl)
       ? successUrl
       : `${fallbackOrigin}/?payment=success&order=${encodeURIComponent(orderNumber)}`;
@@ -2143,6 +2217,15 @@ export function mountPlatformRoutes(
       return;
     }
 
+    const auth = await verifyMerchantAccess(req, storeId, {
+      allowStaff: true,
+      allowedStaffRoles: ['order_confirmer']
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
     const key = `${storeId}:${orderNumber}`;
     const existing = platformState.orderPayments[key];
     platformState.orderPayments[key] = {
@@ -2178,10 +2261,15 @@ export function mountPlatformRoutes(
     });
   });
 
-  app.get('/api/payments/store-ledger', (req: Request, res: Response) => {
+  app.get('/api/payments/store-ledger', async (req: Request, res: Response) => {
     const storeId = String(req.query?.storeId || '').trim();
     if (!storeId) {
       res.json({ ok: true, payments: {} });
+      return;
+    }
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
       return;
     }
     const prefix = `${storeId}:`;

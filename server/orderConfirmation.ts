@@ -11,6 +11,13 @@ import {
   normalizeWhatsAppDigits,
   type StoreWhatsAppDispatcher
 } from './merchantAlerts.ts';
+import {
+  deriveSigningSecret,
+  readSupabasePlatformSetting,
+  resolvePublicOriginFromRequest,
+  verifyMerchantAccess,
+  writeSupabasePlatformSetting
+} from './storeAuth.ts';
 
 export type CustomerConfirmStatus = 'pending' | 'confirmed' | 'cancelled';
 export type CustomerConfirmChannel = 'web_link' | 'whatsapp_button';
@@ -45,12 +52,15 @@ const CONFIRMATIONS_FILE_PATH = process.env.VERCEL
   ? '/tmp/.brightdz-order-confirmations.json'
   : path.resolve(process.cwd(), '.brightdz-order-confirmations.json');
 
-const CONFIRM_SIGNING_SECRET =
-  (process.env.ORDER_CONFIRM_SECRET || process.env.SESSION_SECRET || '').trim() ||
-  crypto.randomBytes(32).toString('hex');
+const CONFIRMATIONS_SETTING_KEY = 'order_confirmations_state';
 
-const DEFAULT_VERIFY_TOKEN =
-  (process.env.META_WHATSAPP_VERIFY_TOKEN || '').trim() || 'brightdz_wa_confirm_verify';
+const CONFIRM_SIGNING_SECRET = deriveSigningSecret(
+  'order_confirm',
+  'ORDER_CONFIRM_SECRET',
+  'SESSION_SECRET'
+);
+
+const DEFAULT_VERIFY_TOKEN = (process.env.META_WHATSAPP_VERIFY_TOKEN || '').trim();
 
 function loadConfirmationsStore(): Record<string, OrderConfirmationRecord> {
   try {
@@ -70,6 +80,35 @@ function loadConfirmationsStore(): Record<string, OrderConfirmationRecord> {
 
 const confirmationRecords: Record<string, OrderConfirmationRecord> = loadConfirmationsStore();
 
+let confirmationsHydrated = false;
+let confirmationsHydrationPromise: Promise<void> | null = null;
+
+async function ensureConfirmationsHydrated(): Promise<void> {
+  if (confirmationsHydrated) return;
+  if (!confirmationsHydrationPromise) {
+    confirmationsHydrationPromise = (async () => {
+      try {
+        const remote = await readSupabasePlatformSetting<Partial<PersistedConfirmationsStore>>(
+          CONFIRMATIONS_SETTING_KEY
+        );
+        if (remote?.records && typeof remote.records === 'object') {
+          Object.entries(remote.records).forEach(([k, v]) => {
+            if (!confirmationRecords[k] && v) {
+              confirmationRecords[k] = v;
+            }
+          });
+        }
+      } catch {
+        // non-fatal
+      } finally {
+        confirmationsHydrated = true;
+        confirmationsHydrationPromise = null;
+      }
+    })();
+  }
+  await confirmationsHydrationPromise;
+}
+
 function persistConfirmationsStore() {
   try {
     // Keep most recent 1500 confirmation records to avoid unbounded file growth
@@ -87,6 +126,7 @@ function persistConfirmationsStore() {
     }
     const payload: PersistedConfirmationsStore = { __v: 1, records: confirmationRecords };
     fs.writeFileSync(CONFIRMATIONS_FILE_PATH, JSON.stringify(payload, null, 2), 'utf8');
+    void writeSupabasePlatformSetting(CONFIRMATIONS_SETTING_KEY, payload);
   } catch {
     // non-fatal
   }
@@ -598,12 +638,17 @@ export function mountWhatsAppRawWebhookRoute(
       return;
     }
 
-    const validTokens = new Set<string>([DEFAULT_VERIFY_TOKEN]);
+    const validTokens = new Set<string>();
+    if (DEFAULT_VERIFY_TOKEN) validTokens.add(DEFAULT_VERIFY_TOKEN);
     const envToken = (process.env.META_WHATSAPP_VERIFY_TOKEN || '').trim();
     if (envToken) validTokens.add(envToken);
     for (const cfg of deps.getAllConfigs()) {
       const storeToken = String(cfg.whatsappWebhookVerifyToken || '').trim();
       if (storeToken) validTokens.add(storeToken);
+    }
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+    if (!isProd && validTokens.size === 0) {
+      validTokens.add('brightdz_wa_confirm_verify');
     }
 
     let matched = false;
@@ -627,6 +672,7 @@ export function mountWhatsAppRawWebhookRoute(
     '/api/whatsapp/webhook',
     express.raw({ type: 'application/json', limit: '512kb' }),
     async (req: Request, res: Response) => {
+      await ensureConfirmationsHydrated();
       const rawBuf = Buffer.isBuffer(req.body)
         ? req.body
         : Buffer.from(
@@ -647,15 +693,24 @@ export function mountWhatsAppRawWebhookRoute(
         payload?.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id || ''
       ).trim();
 
-      // Verify X-Hub-Signature-256 whenever App Secret is configured
+      // Verify X-Hub-Signature-256 (mandatory in production)
       const matchingCfg = firstPhoneNumberId
         ? allConfigs.find(c => (c.whatsappPhoneNumberId || '').trim() === firstPhoneNumberId)
         : undefined;
       const appSecret =
         String(matchingCfg?.whatsappAppSecret || '').trim() ||
         (process.env.META_WHATSAPP_APP_SECRET || '').trim();
+      const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
-      if (appSecret) {
+      if (!appSecret) {
+        if (isProd) {
+          res.status(403).json({
+            ok: false,
+            message: 'Meta WhatsApp App Secret is not configured for webhook verification'
+          });
+          return;
+        }
+      } else {
         const sigHeader = String(req.headers['x-hub-signature-256'] || '').trim();
         const expected =
           'sha256=' + crypto.createHmac('sha256', appSecret).update(rawBuf).digest('hex');
@@ -732,7 +787,8 @@ export function mountOrderConfirmationRoutes(
   deps: OrderConfirmationDependencies
 ) {
   // Public: Read order receipt details for a signed confirmation token
-  app.get('/api/orders/confirmation-details', (req: Request, res: Response) => {
+  app.get('/api/orders/confirmation-details', async (req: Request, res: Response) => {
+    await ensureConfirmationsHydrated();
     const token = String(req.query?.token || '').trim();
     if (!token) {
       res.status(400).json({ ok: false, message: 'رمز التأكيد مفقود' });
@@ -769,6 +825,7 @@ export function mountOrderConfirmationRoutes(
 
   // Public: Submit customer confirm or cancel decision
   app.post('/api/orders/confirm', async (req: Request, res: Response) => {
+    await ensureConfirmationsHydrated();
     const token = String(req.body?.token || '').trim();
     const rawDecision = String(req.body?.decision || '').trim().toLowerCase();
     const decision =
@@ -827,12 +884,18 @@ export function mountOrderConfirmationRoutes(
   });
 
   // Merchant: Fetch all self-confirmed / self-cancelled order statuses for a store
-  app.get('/api/orders/confirmations', (req: Request, res: Response) => {
+  app.get('/api/orders/confirmations', async (req: Request, res: Response) => {
     const storeId = String(req.query?.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
       return;
     }
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    await ensureConfirmationsHydrated();
     res.json({
       ok: true,
       confirmations: getStoreConfirmationLedger(storeId)
@@ -840,12 +903,18 @@ export function mountOrderConfirmationRoutes(
   });
 
   // Merchant: Generate a real signed preview confirmation link to test the full loop live
-  app.post('/api/orders/confirmation-preview', (req: Request, res: Response) => {
+  app.post('/api/orders/confirmation-preview', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();
     if (!storeId) {
       res.status(400).json({ ok: false, message: 'Missing storeId' });
       return;
     }
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    await ensureConfirmationsHydrated();
     const orderNumber = `TEST-${Math.floor(1000 + Math.random() * 9000)}`;
     const record = createOrUpdateConfirmationRecord({
       storeId,
@@ -859,7 +928,7 @@ export function mountOrderConfirmationRoutes(
       bundleDetails: 'منتج تجريبي (الكمية: 1)',
       total: 3900,
       paymentMethod: 'cod',
-      baseOrigin: String(req.body?.baseOrigin || req.headers.origin || ''),
+      baseOrigin: resolvePublicOriginFromRequest(req, String(req.body?.baseOrigin || '').trim()),
       isPreview: true
     });
 

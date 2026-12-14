@@ -739,22 +739,26 @@ BEGIN
     END IF;
 
     IF v_order.status <> 'cancelled' AND p_new_status = 'cancelled' THEN
-        FOR i IN 0 .. jsonb_array_length(v_order.items) - 1 LOOP
+        FOR i IN 0 .. jsonb_array_length(COALESCE(v_order.items, '[]'::jsonb)) - 1 LOOP
             v_item := v_order.items -> i;
-            v_qty := COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1);
+            IF (v_item ->> 'addonKind') IS NOT NULL THEN CONTINUE; END IF;
+            v_qty := GREATEST(0, COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1));
+            IF v_qty <= 0 THEN CONTINUE; END IF;
             IF v_order.landing_page_id IS NOT NULL THEN
                 UPDATE public.landing_pages SET stock = stock + v_qty WHERE id = v_order.landing_page_id;
-            ELSE
+            ELSIF COALESCE(v_item ->> 'productId', '') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
                 UPDATE public.products SET stock = stock + v_qty WHERE id = (v_item ->> 'productId')::UUID;
             END IF;
         END LOOP;
     ELSIF v_order.status = 'cancelled' AND p_new_status <> 'cancelled' THEN
-        FOR i IN 0 .. jsonb_array_length(v_order.items) - 1 LOOP
+        FOR i IN 0 .. jsonb_array_length(COALESCE(v_order.items, '[]'::jsonb)) - 1 LOOP
             v_item := v_order.items -> i;
-            v_qty := COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1);
+            IF (v_item ->> 'addonKind') IS NOT NULL THEN CONTINUE; END IF;
+            v_qty := GREATEST(0, COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1));
+            IF v_qty <= 0 THEN CONTINUE; END IF;
             IF v_order.landing_page_id IS NOT NULL THEN
                 UPDATE public.landing_pages SET stock = GREATEST(0, stock - v_qty) WHERE id = v_order.landing_page_id;
-            ELSE
+            ELSIF COALESCE(v_item ->> 'productId', '') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
                 UPDATE public.products SET stock = GREATEST(0, stock - v_qty) WHERE id = (v_item ->> 'productId')::UUID;
             END IF;
         END LOOP;
@@ -835,22 +839,26 @@ BEGIN
     END IF;
 
     IF v_order.status <> 'cancelled' AND v_new_status = 'cancelled' THEN
-        FOR i IN 0 .. jsonb_array_length(v_order.items) - 1 LOOP
+        FOR i IN 0 .. jsonb_array_length(COALESCE(v_order.items, '[]'::jsonb)) - 1 LOOP
             v_item := v_order.items -> i;
-            v_qty := COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1);
+            IF (v_item ->> 'addonKind') IS NOT NULL THEN CONTINUE; END IF;
+            v_qty := GREATEST(0, COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1));
+            IF v_qty <= 0 THEN CONTINUE; END IF;
             IF v_order.landing_page_id IS NOT NULL THEN
                 UPDATE public.landing_pages SET stock = stock + v_qty WHERE id = v_order.landing_page_id;
-            ELSE
+            ELSIF COALESCE(v_item ->> 'productId', '') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
                 UPDATE public.products SET stock = stock + v_qty WHERE id = (v_item ->> 'productId')::UUID;
             END IF;
         END LOOP;
     ELSIF v_order.status = 'cancelled' AND v_new_status <> 'cancelled' THEN
-        FOR i IN 0 .. jsonb_array_length(v_order.items) - 1 LOOP
+        FOR i IN 0 .. jsonb_array_length(COALESCE(v_order.items, '[]'::jsonb)) - 1 LOOP
             v_item := v_order.items -> i;
-            v_qty := COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1);
+            IF (v_item ->> 'addonKind') IS NOT NULL THEN CONTINUE; END IF;
+            v_qty := GREATEST(0, COALESCE((v_item ->> 'bundleQuantity')::INTEGER, (v_item ->> 'quantity')::INTEGER, 1));
+            IF v_qty <= 0 THEN CONTINUE; END IF;
             IF v_order.landing_page_id IS NOT NULL THEN
                 UPDATE public.landing_pages SET stock = GREATEST(0, stock - v_qty) WHERE id = v_order.landing_page_id;
-            ELSE
+            ELSIF COALESCE(v_item ->> 'productId', '') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
                 UPDATE public.products SET stock = GREATEST(0, stock - v_qty) WHERE id = (v_item ->> 'productId')::UUID;
             END IF;
         END LOOP;
@@ -1025,17 +1033,87 @@ ON CONFLICT (id) DO UPDATE SET
     home_fee = EXCLUDED.home_fee,
     stop_fee = EXCLUDED.stop_fee;
 
-INSERT INTO public.plans (id, name, name_ar, price_dzd, billing_period, features, is_popular, max_products, commission_rate)
-VALUES
-('plan_pro', 'Private Store', 'متجر خاص', 0, 'دائم', '["صفحات هبوط غير محدودة", "أسعار التوصيل للمنزل ومكتب الشحن"]'::jsonb, true, 9999, 0)
-ON CONFLICT (id) DO NOTHING;
+-- ==============================================================================
+-- 7. SAAS PLANS, CUSTOM DOMAINS, THEME/FONTS, ABANDONED ORDERS, VIEWS & BILLING
+-- (Synced with all supabase/migrations/* so running schema.sql alone is complete)
+-- ==============================================================================
+ALTER TABLE public.plans
+    ADD COLUMN IF NOT EXISTS tagline_ar TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS trial_days INTEGER NOT NULL DEFAULT 14,
+    ADD COLUMN IF NOT EXISTS max_landing_pages INTEGER NOT NULL DEFAULT 25,
+    ADD COLUMN IF NOT EXISTS max_monthly_orders INTEGER NOT NULL DEFAULT 1000,
+    ADD COLUMN IF NOT EXISTS max_team_members INTEGER NOT NULL DEFAULT 3,
+    ADD COLUMN IF NOT EXISTS allow_online_payment BOOLEAN NOT NULL DEFAULT true;
+
+INSERT INTO public.plans (
+    id, name, name_ar, tagline_ar, price_dzd, billing_period, trial_days,
+    features, is_popular, max_products, max_landing_pages, max_monthly_orders,
+    max_team_members, allow_online_payment, commission_rate
+) VALUES
+    (
+        'plan_free', 'Starter Trial', 'التجريبية / المجانية',
+        'للانطلاق السريع وتجربة المنصة لمدة 14 يوماً',
+        0, 'شهرياً', 14,
+        '["حتى 3 صفحات هبوط منشورة","حتى 50 طلباً شهرياً","حساب مالك المتجر فقط","الدفع عند الاستلام لكل الولايات"]'::jsonb,
+        false, 3, 3, 50, 1, false, 0
+    ),
+    (
+        'plan_pro', 'Pro', 'الاحترافية',
+        'للمتاجر النشطة وحملات الإعلانات اليومية',
+        2900, 'شهرياً', 14,
+        '["حتى 25 صفحة هبوط احترافية","حتى 1,000 طلب شهرياً","فريق عمل حتى 3 موظفين","تفعيل الدفع الإلكتروني Chargily وبريدي موب"]'::jsonb,
+        true, 25, 25, 1000, 3, true, 0
+    ),
+    (
+        'plan_business', 'Business', 'الأعمال والنمو',
+        'للفرق الكبيرة وحجم الطلبات المرتفع بدون قيود',
+        6900, 'شهرياً', 14,
+        '["صفحات هبوط غير محدودة","طلبات شهرية غير محدودة","فريق عمل حتى 10 موظفين","جميع وسائل الدفع الإلكتروني والنطاق المخصص"]'::jsonb,
+        false, 9999, 9999, 999999, 10, true, 0
+    )
+ON CONFLICT (id) DO UPDATE SET
+    name_ar = EXCLUDED.name_ar,
+    tagline_ar = EXCLUDED.tagline_ar,
+    price_dzd = EXCLUDED.price_dzd,
+    trial_days = EXCLUDED.trial_days,
+    max_landing_pages = EXCLUDED.max_landing_pages,
+    max_monthly_orders = EXCLUDED.max_monthly_orders,
+    max_team_members = EXCLUDED.max_team_members,
+    allow_online_payment = EXCLUDED.allow_online_payment;
 
 ALTER TABLE public.stores
-    ADD COLUMN IF NOT EXISTS tiktok_pixel_id TEXT;
+    ALTER COLUMN plan_id SET DEFAULT 'plan_free',
+    ALTER COLUMN status SET DEFAULT 'trial',
+    ADD COLUMN IF NOT EXISTS tiktok_pixel_id TEXT,
+    ADD COLUMN IF NOT EXISTS custom_domain TEXT,
+    ADD COLUMN IF NOT EXISTS storefront_theme TEXT NOT NULL DEFAULT 'dark'
+        CHECK (storefront_theme IN ('dark', 'light')),
+    ADD COLUMN IF NOT EXISTS storefront_heading_font TEXT NOT NULL DEFAULT 'reem-kufi',
+    ADD COLUMN IF NOT EXISTS storefront_body_font TEXT NOT NULL DEFAULT 'plex-arabic',
+    ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_stores_custom_domain_unique
+    ON public.stores (lower(custom_domain))
+    WHERE custom_domain IS NOT NULL AND trim(custom_domain) <> '';
+
+GRANT INSERT (custom_domain, tiktok_pixel_id) ON public.stores TO authenticated;
+GRANT UPDATE (custom_domain, tiktok_pixel_id, storefront_theme, storefront_heading_font, storefront_body_font) ON public.stores TO authenticated;
 
 ALTER TABLE public.orders
     ADD COLUMN IF NOT EXISTS courier_provider TEXT,
-    ADD COLUMN IF NOT EXISTS courier_label_url TEXT;
+    ADD COLUMN IF NOT EXISTS courier_label_url TEXT,
+    ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid'
+        CHECK (payment_status IN ('unpaid', 'pending_verification', 'paid', 'failed')),
+    ADD COLUMN IF NOT EXISTS payment_reference TEXT,
+    ADD COLUMN IF NOT EXISTS payment_receipt_url TEXT;
+
+DROP POLICY IF EXISTS orders_owner_delete ON public.orders;
+CREATE POLICY orders_owner_delete ON public.orders
+    FOR DELETE TO authenticated
+    USING (public.owns_store(public.orders.store_id) OR public.is_admin());
+GRANT DELETE ON TABLE public.orders TO authenticated;
 
 CREATE TABLE IF NOT EXISTS public.store_api_configs (
     store_id UUID PRIMARY KEY REFERENCES public.stores(id) ON DELETE CASCADE,
@@ -1055,19 +1133,134 @@ ALTER TABLE public.store_api_configs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS store_api_configs_owner_select ON public.store_api_configs;
 CREATE POLICY store_api_configs_owner_select ON public.store_api_configs
     FOR SELECT TO authenticated USING (public.owns_store(store_id));
-
 DROP POLICY IF EXISTS store_api_configs_owner_insert ON public.store_api_configs;
 CREATE POLICY store_api_configs_owner_insert ON public.store_api_configs
     FOR INSERT TO authenticated WITH CHECK (public.owns_store(store_id));
-
 DROP POLICY IF EXISTS store_api_configs_owner_update ON public.store_api_configs;
 CREATE POLICY store_api_configs_owner_update ON public.store_api_configs
     FOR UPDATE TO authenticated USING (public.owns_store(store_id)) WITH CHECK (public.owns_store(store_id));
-
 DROP POLICY IF EXISTS store_api_configs_owner_delete ON public.store_api_configs;
 CREATE POLICY store_api_configs_owner_delete ON public.store_api_configs
     FOR DELETE TO authenticated USING (public.owns_store(store_id));
-
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.store_api_configs TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.abandoned_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id TEXT NOT NULL,
+    store_id UUID NOT NULL,
+    landing_page_id UUID,
+    landing_page_title TEXT,
+    offer_id TEXT,
+    bundle_label TEXT,
+    variant_label TEXT,
+    customer_name TEXT,
+    customer_phone TEXT NOT NULL,
+    wilaya_id TEXT,
+    wilaya_name TEXT,
+    commune TEXT,
+    delivery_type TEXT NOT NULL DEFAULT 'home',
+    subtotal NUMERIC NOT NULL DEFAULT 0,
+    shipping_fee NUMERIC NOT NULL DEFAULT 0,
+    total NUMERIC NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'new',
+    recovered_order_number TEXT,
+    contacted_at TIMESTAMPTZ,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT abandoned_orders_store_session_unique UNIQUE (store_id, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_abandoned_orders_store_updated
+    ON public.abandoned_orders (store_id, updated_at DESC);
+
+ALTER TABLE public.abandoned_orders ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS abandoned_orders_owner_select ON public.abandoned_orders;
+CREATE POLICY abandoned_orders_owner_select ON public.abandoned_orders
+    FOR SELECT TO authenticated USING (public.owns_store(store_id) OR public.is_admin());
+DROP POLICY IF EXISTS abandoned_orders_owner_update ON public.abandoned_orders;
+CREATE POLICY abandoned_orders_owner_update ON public.abandoned_orders
+    FOR UPDATE TO authenticated USING (public.owns_store(store_id) OR public.is_admin())
+    WITH CHECK (public.owns_store(store_id) OR public.is_admin());
+DROP POLICY IF EXISTS abandoned_orders_owner_delete ON public.abandoned_orders;
+CREATE POLICY abandoned_orders_owner_delete ON public.abandoned_orders
+    FOR DELETE TO authenticated USING (public.owns_store(store_id) OR public.is_admin());
+GRANT SELECT, UPDATE, DELETE ON TABLE public.abandoned_orders TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.landing_page_views (
+    page_id UUID NOT NULL REFERENCES public.landing_pages(id) ON DELETE CASCADE,
+    store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
+    day DATE NOT NULL DEFAULT CURRENT_DATE,
+    views INTEGER NOT NULL DEFAULT 0 CHECK (views >= 0),
+    PRIMARY KEY (page_id, day)
+);
+
+ALTER TABLE public.landing_page_views ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS landing_page_views_owner_select ON public.landing_page_views;
+CREATE POLICY landing_page_views_owner_select ON public.landing_page_views
+    FOR SELECT TO authenticated USING (public.owns_store(store_id) OR public.is_admin());
+GRANT SELECT ON public.landing_page_views TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.subscription_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
+    plan_id TEXT NOT NULL REFERENCES public.plans(id),
+    amount_dzd NUMERIC NOT NULL DEFAULT 0 CHECK (amount_dzd >= 0),
+    payment_method TEXT NOT NULL DEFAULT 'baridimob' CHECK (payment_method IN ('baridimob', 'chargily', 'manual')),
+    receipt_image_url TEXT,
+    transaction_ref TEXT,
+    notes TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    reviewed_by TEXT,
+    reviewed_at TIMESTAMPTZ,
+    rejection_reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.store_team_members (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    store_id UUID NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK (char_length(name) BETWEEN 2 AND 100),
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'order_confirmer' CHECK (role IN ('order_confirmer', 'catalog_manager')),
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    last_login_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (store_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.subscription_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.store_team_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS sub_requests_select ON public.subscription_requests;
+CREATE POLICY sub_requests_select ON public.subscription_requests
+    FOR SELECT TO authenticated USING (public.owns_store(store_id) OR public.is_admin());
+DROP POLICY IF EXISTS sub_requests_insert ON public.subscription_requests;
+CREATE POLICY sub_requests_insert ON public.subscription_requests
+    FOR INSERT TO authenticated WITH CHECK (public.owns_store(store_id));
+DROP POLICY IF EXISTS team_members_select ON public.store_team_members;
+CREATE POLICY team_members_select ON public.store_team_members
+    FOR SELECT TO authenticated USING (public.owns_store(store_id) OR public.is_admin());
+DROP POLICY IF EXISTS team_members_manage ON public.store_team_members;
+CREATE POLICY team_members_manage ON public.store_team_members
+    FOR ALL TO authenticated USING (public.owns_store(store_id) OR public.is_admin())
+    WITH CHECK (public.owns_store(store_id) OR public.is_admin());
+DROP POLICY IF EXISTS platform_settings_admin ON public.platform_settings;
+CREATE POLICY platform_settings_admin ON public.platform_settings
+    FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+-- Ensure service_role always has explicit schema/table privileges
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
 COMMIT;
