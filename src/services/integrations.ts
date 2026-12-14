@@ -487,34 +487,62 @@ export async function sendOrderToGoogleSheet(
     discount?: number;
     discountReason?: string;
     trackingCode?: string;
+  },
+  serverFallback?: {
+    storeId?: string;
+    landingPageId?: string;
   }
 ): Promise<void> {
   const cleanUrl = webhookUrl?.trim();
   const cleanOrderId = String(payload.orderId || '').replace(/^#/, '').trim();
   const nameCheck = validateCustomerName(payload.fullName);
   const phoneCheck = validateAlgerianPhone(payload.phone);
-  if (!cleanUrl || !cleanOrderId || !nameCheck.valid || !phoneCheck.valid) return;
+  if (!cleanOrderId || !nameCheck.valid || !phoneCheck.valid) return;
+
+  const sheetFields = {
+    action: 'create',
+    orderId: cleanOrderId,
+    fullName: nameCheck.cleaned,
+    phone: phoneCheck.normalized,
+    wilaya: payload.wilaya,
+    commune: payload.commune,
+    shippingType:
+      payload.deliveryType === 'home' ? 'توصيل للمنزل' : 'مكتب الشحن Stop Desk',
+    order: payload.orderDetails,
+    status: payload.statusLabel,
+    shippingCost: String(Math.round(payload.shippingCost || 0)),
+    productPrice: String(Math.round(payload.productPrice || 0)),
+    discount: String(Math.round(payload.discount || 0)),
+    discountReason: payload.discountReason || '',
+    totalPrice: String(Math.round(payload.totalPrice || 0)),
+    trackingCode: payload.trackingCode || ''
+  };
+
+  if (!cleanUrl) {
+    const fallbackStoreId = serverFallback?.storeId?.trim();
+    if (!fallbackStoreId || typeof fetch === 'undefined') return;
+    try {
+      await fetch('/api/integrations/google-sheet-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          storeId: fallbackStoreId,
+          landingPageId: serverFallback?.landingPageId?.trim() || undefined,
+          payload: sheetFields
+        })
+      });
+    } catch (err) {
+      console.warn('Server-side Google Sheet push failed (non-blocking):', err);
+    }
+    return;
+  }
 
   try {
     const formData = new URLSearchParams();
-    formData.append('action', 'create');
-    formData.append('orderId', cleanOrderId);
-    formData.append('fullName', nameCheck.cleaned);
-    formData.append('phone', phoneCheck.normalized);
-    formData.append('wilaya', payload.wilaya);
-    formData.append('commune', payload.commune);
-    formData.append(
-      'shippingType',
-      payload.deliveryType === 'home' ? 'توصيل للمنزل' : 'مكتب الشحن Stop Desk'
-    );
-    formData.append('order', payload.orderDetails);
-    formData.append('status', payload.statusLabel);
-    formData.append('shippingCost', String(Math.round(payload.shippingCost || 0)));
-    formData.append('productPrice', String(Math.round(payload.productPrice || 0)));
-    formData.append('discount', String(Math.round(payload.discount || 0)));
-    formData.append('discountReason', payload.discountReason || '');
-    formData.append('totalPrice', String(Math.round(payload.totalPrice || 0)));
-    formData.append('trackingCode', payload.trackingCode || '');
+    for (const [k, v] of Object.entries(sheetFields)) {
+      formData.append(k, v);
+    }
 
     await fetch(cleanUrl, {
       method: 'POST',

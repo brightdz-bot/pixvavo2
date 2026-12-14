@@ -44,9 +44,25 @@ function isMerchantRouteActive(): boolean {
     const params = new URLSearchParams(window.location.search);
     if (params.get('banana') === '1' || params.get('banana') === 'true') return true;
     const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-    if (pathname === '/banana' || pathname.startsWith('/banana/')) return true;
+    if (
+      pathname === '/banana' ||
+      pathname.startsWith('/banana/') ||
+      pathname === '/dashboard' ||
+      pathname.startsWith('/dashboard/') ||
+      pathname === '/login' ||
+      pathname === '/register' ||
+      pathname === '/signup'
+    ) {
+      return true;
+    }
     const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
-    return hash === '#/banana' || hash.startsWith('#/banana/');
+    return (
+      hash === '#/banana' ||
+      hash.startsWith('#/banana/') ||
+      hash === '#/dashboard' ||
+      hash === '#/login' ||
+      hash === '#/register'
+    );
   } catch {
     return false;
   }

@@ -35,6 +35,7 @@ import {
   createStrictCorsMiddleware
 } from './securityHeaders.ts';
 import {
+  getSupabaseAdminCredentials,
   isSafeGoogleAppsScriptUrl,
   isSafePublicHttpUrl,
   resolvePublicOriginFromRequest,
@@ -4101,6 +4102,323 @@ export function createApiApp(): Express {
       });
     } catch {
       res.status(504).json({ ok: false, message: 'تعذر الاتصال بقاعدة البيانات حالياً' });
+    }
+  });
+
+  // Server-side Google Sheet push proxy so storefront orders sync without exposing google_sheet_webhook to anon browsers
+  app.post('/api/integrations/google-sheet-push', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const landingPageId = String(req.body?.landingPageId || '').trim();
+    const payload = req.body?.payload;
+
+    if (!storeId || !payload || typeof payload !== 'object') {
+      res.status(400).json({ ok: false, message: 'بيانات المزامنة غير مكتملة' });
+      return;
+    }
+
+    let webhookUrl = '';
+    const cfg = await getOrFetchServerConfig(storeId);
+    if (cfg?.googleSheetWebhook) {
+      webhookUrl = String(cfg.googleSheetWebhook).trim();
+    }
+
+    const adminCreds = getSupabaseAdminCredentials();
+    if (adminCreds && UUID_RE.test(storeId)) {
+      if (UUID_RE.test(landingPageId)) {
+        try {
+          const lpRes = await fetchJsonWithTimeout(
+            `${adminCreds.url}/rest/v1/landing_pages?id=eq.${encodeURIComponent(landingPageId)}&store_id=eq.${encodeURIComponent(storeId)}&select=integrations&limit=1`,
+            { method: 'GET', headers: adminCreds.headers },
+            5000
+          );
+          const pageWebhook = String(lpRes.json?.[0]?.integrations?.googleSheetWebhook || '').trim();
+          if (pageWebhook) webhookUrl = pageWebhook;
+        } catch {
+          // non-fatal
+        }
+      }
+      if (!webhookUrl) {
+        try {
+          const stRes = await fetchJsonWithTimeout(
+            `${adminCreds.url}/rest/v1/stores?id=eq.${encodeURIComponent(storeId)}&select=google_sheet_webhook&limit=1`,
+            { method: 'GET', headers: adminCreds.headers },
+            5000
+          );
+          const storeWebhook = String(stRes.json?.[0]?.google_sheet_webhook || '').trim();
+          if (storeWebhook) webhookUrl = storeWebhook;
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
+    if (!webhookUrl) {
+      res.json({ ok: true, skipped: true });
+      return;
+    }
+    if (!isSafeGoogleAppsScriptUrl(webhookUrl)) {
+      res.status(400).json({ ok: false, message: 'رابط Google Sheet غير صالح' });
+      return;
+    }
+
+    try {
+      const formData = new URLSearchParams();
+      if (!Object.prototype.hasOwnProperty.call(payload, 'action')) {
+        formData.append('action', 'create');
+      }
+      const entries = Object.entries(payload as Record<string, unknown>).slice(0, 25);
+      for (const [key, rawVal] of entries) {
+        const cleanKey = String(key || '').trim();
+        if (!cleanKey || cleanKey.length > 64) continue;
+        if (rawVal === undefined || rawVal === null) continue;
+        const val =
+          typeof rawVal === 'string' || typeof rawVal === 'number' || typeof rawVal === 'boolean'
+            ? String(rawVal).slice(0, 2000)
+            : '';
+        formData.append(cleanKey, val);
+      }
+
+      const pushRes = await fetchJsonWithTimeout(
+        webhookUrl,
+        {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' },
+          body: formData.toString()
+        },
+        10000
+      );
+      res.json({ ok: pushRes.ok, status: pushRes.status });
+    } catch {
+      res.status(502).json({ ok: false, message: 'تعذر إرسال الطلب إلى Google Sheet' });
+    }
+  });
+
+  // =========================================================================
+  // Authenticated Staff / Merchant Supabase Bridge (/api/staff/*)
+  // Allows store staff members (signed HMAC token) to read/manage store orders
+  // and landing pages cleanly in Supabase mode without needing a Supabase Auth user.
+  // =========================================================================
+  app.get('/api/staff/orders', async (req: Request, res: Response) => {
+    const storeId = String(req.query?.storeId || '').trim();
+    if (!UUID_RE.test(storeId)) {
+      res.status(400).json({ ok: false, message: 'معرّف المتجر غير صالح' });
+      return;
+    }
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    const adminCreds = getSupabaseAdminCredentials();
+    if (!adminCreds) {
+      res.status(503).json({ ok: false, message: 'Supabase service role key is not configured on server' });
+      return;
+    }
+    try {
+      const dbRes = await fetchJsonWithTimeout(
+        `${adminCreds.url}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order=created_at.desc&limit=500`,
+        { method: 'GET', headers: adminCreds.headers },
+        10000
+      );
+      if (!dbRes.ok || !Array.isArray(dbRes.json)) {
+        res.status(dbRes.status || 502).json({ ok: false, message: 'تعذر تحميل الطلبات من قاعدة البيانات' });
+        return;
+      }
+      res.json({ ok: true, rows: dbRes.json });
+    } catch {
+      res.status(504).json({ ok: false, message: 'تعذر الاتصال بقاعدة البيانات' });
+    }
+  });
+
+  app.post('/api/staff/orders/status', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const orderId = String(req.body?.orderId || '').trim();
+    const newStatus = String(req.body?.newStatus || '').trim();
+    const note = req.body?.note !== undefined ? String(req.body.note || '').trim().slice(0, 300) : '';
+    const trackingCode =
+      req.body?.trackingCode !== undefined
+        ? String(req.body.trackingCode || '').trim().slice(0, 120)
+        : '';
+    const courierProvider =
+      req.body?.courierMeta?.provider !== undefined
+        ? String(req.body.courierMeta.provider || '').trim().slice(0, 60)
+        : '';
+    const courierLabelUrl =
+      req.body?.courierMeta?.labelUrl !== undefined
+        ? String(req.body.courierMeta.labelUrl || '').trim().slice(0, 600)
+        : '';
+
+    const allowedStatuses = new Set(['new', 'confirmed', 'shipping', 'delivered', 'cancelled']);
+    if (!UUID_RE.test(storeId) || !UUID_RE.test(orderId) || !allowedStatuses.has(newStatus)) {
+      res.status(400).json({ ok: false, message: 'معطيات تحديث حالة الطلب غير صالحة' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId, {
+      allowStaff: true,
+      allowedStaffRoles: ['order_confirmer']
+    });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+
+    const adminCreds = getSupabaseAdminCredentials();
+    if (!adminCreds) {
+      res.status(503).json({ ok: false, message: 'Supabase service role key is not configured on server' });
+      return;
+    }
+
+    try {
+      const lookup = await fetchJsonWithTimeout(
+        `${adminCreds.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&store_id=eq.${encodeURIComponent(storeId)}&limit=1`,
+        { method: 'GET', headers: adminCreds.headers },
+        7000
+      );
+      const orderRow = lookup.ok && Array.isArray(lookup.json) ? lookup.json[0] : null;
+      if (!orderRow) {
+        res.status(404).json({ ok: false, message: 'الطلب غير موجود في هذا المتجر' });
+        return;
+      }
+
+      const prevStatus = String(orderRow.status || 'new');
+      const items: any[] = Array.isArray(orderRow.items) ? orderRow.items : [];
+      const stockDeltaSign =
+        prevStatus !== 'cancelled' && newStatus === 'cancelled'
+          ? 1
+          : prevStatus === 'cancelled' && newStatus !== 'cancelled'
+          ? -1
+          : 0;
+
+      if (stockDeltaSign !== 0 && items.length > 0) {
+        for (const item of items) {
+          if (!item || item.addonKind) continue;
+          const qty = Math.max(0, Number(item.bundleQuantity ?? item.quantity ?? 1) || 0);
+          if (qty <= 0) continue;
+          if (orderRow.landing_page_id && UUID_RE.test(String(orderRow.landing_page_id))) {
+            const lpGet = await fetchJsonWithTimeout(
+              `${adminCreds.url}/rest/v1/landing_pages?id=eq.${encodeURIComponent(orderRow.landing_page_id)}&select=id,stock&limit=1`,
+              { method: 'GET', headers: adminCreds.headers },
+              5000
+            );
+            const curStock = Number(lpGet.json?.[0]?.stock ?? 0);
+            const nextStock = Math.max(0, curStock + stockDeltaSign * qty);
+            await fetchJsonWithTimeout(
+              `${adminCreds.url}/rest/v1/landing_pages?id=eq.${encodeURIComponent(orderRow.landing_page_id)}`,
+              {
+                method: 'PATCH',
+                headers: adminCreds.headers,
+                body: JSON.stringify({ stock: nextStock, updated_at: new Date().toISOString() })
+              },
+              5000
+            );
+          } else if (item.productId && UUID_RE.test(String(item.productId))) {
+            const pGet = await fetchJsonWithTimeout(
+              `${adminCreds.url}/rest/v1/products?id=eq.${encodeURIComponent(item.productId)}&select=id,stock&limit=1`,
+              { method: 'GET', headers: adminCreds.headers },
+              5000
+            );
+            const curStock = Number(pGet.json?.[0]?.stock ?? 0);
+            const nextStock = Math.max(0, curStock + stockDeltaSign * qty);
+            await fetchJsonWithTimeout(
+              `${adminCreds.url}/rest/v1/products?id=eq.${encodeURIComponent(item.productId)}`,
+              {
+                method: 'PATCH',
+                headers: adminCreds.headers,
+                body: JSON.stringify({ stock: nextStock, updated_at: new Date().toISOString() })
+              },
+              5000
+            );
+          }
+        }
+      }
+
+      const statusLabels: Record<string, string> = {
+        new: 'قيد التأكيد',
+        confirmed: 'التأكيد',
+        shipping: 'في شركة التوصيل',
+        delivered: 'التسليم',
+        cancelled: 'ملغي'
+      };
+      const existingHistory: any[] = Array.isArray(orderRow.status_history)
+        ? orderRow.status_history
+        : [];
+      const nowIso = new Date().toISOString();
+      const nextHistory = [
+        ...existingHistory,
+        {
+          status: newStatus,
+          timestamp: nowIso,
+          note: note || `تغيير الحالة إلى ${statusLabels[newStatus] || newStatus}`
+        }
+      ];
+
+      const patchPayload: Record<string, any> = {
+        status: newStatus,
+        status_history: nextHistory,
+        updated_at: nowIso
+      };
+      if (trackingCode) {
+        patchPayload.tracking_code = trackingCode;
+      }
+      if (courierProvider) {
+        patchPayload.courier_provider = courierProvider;
+      }
+      if (courierLabelUrl) {
+        patchPayload.courier_label_url = courierLabelUrl;
+      }
+
+      const patchRes = await fetchJsonWithTimeout(
+        `${adminCreds.url}/rest/v1/orders?id=eq.${encodeURIComponent(orderId)}&store_id=eq.${encodeURIComponent(storeId)}`,
+        {
+          method: 'PATCH',
+          headers: { ...adminCreds.headers, Prefer: 'return=representation' },
+          body: JSON.stringify(patchPayload)
+        },
+        7000
+      );
+
+      if (!patchRes.ok) {
+        res.status(502).json({ ok: false, message: 'تعذر حفظ حالة الطلب في قاعدة البيانات' });
+        return;
+      }
+
+      res.json({ ok: true, id: orderId, status: newStatus, statusHistory: nextHistory });
+    } catch {
+      res.status(504).json({ ok: false, message: 'تعذر الاتصال بقاعدة البيانات' });
+    }
+  });
+
+  app.get('/api/staff/landing-pages', async (req: Request, res: Response) => {
+    const storeId = String(req.query?.storeId || '').trim();
+    if (!UUID_RE.test(storeId)) {
+      res.status(400).json({ ok: false, message: 'معرّف المتجر غير صالح' });
+      return;
+    }
+    const auth = await verifyMerchantAccess(req, storeId, { allowStaff: true });
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, code: auth.code, message: auth.message });
+      return;
+    }
+    const adminCreds = getSupabaseAdminCredentials();
+    if (!adminCreds) {
+      res.status(503).json({ ok: false, message: 'Supabase service role key is not configured on server' });
+      return;
+    }
+    try {
+      const dbRes = await fetchJsonWithTimeout(
+        `${adminCreds.url}/rest/v1/landing_pages?store_id=eq.${encodeURIComponent(storeId)}&order=created_at.desc`,
+        { method: 'GET', headers: adminCreds.headers },
+        10000
+      );
+      if (!dbRes.ok || !Array.isArray(dbRes.json)) {
+        res.status(dbRes.status || 502).json({ ok: false, message: 'تعذر تحميل صفحات الهبوط' });
+        return;
+      }
+      res.json({ ok: true, rows: dbRes.json });
+    } catch {
+      res.status(504).json({ ok: false, message: 'تعذر الاتصال بقاعدة البيانات' });
     }
   });
 

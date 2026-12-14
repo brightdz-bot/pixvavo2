@@ -170,6 +170,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [loginModalMode, setLoginModalMode] = useState<'owner' | 'register' | 'staff'>('owner');
   const [livePlatformStore, setLivePlatformStore] = useState<PlatformStoreOverview | null>(null);
   const [activePlan, setActivePlan] = useState<Plan>(() => resolvePlanById(currentStore?.planId));
   const [activeTeamCount, setActiveTeamCount] = useState<number>(0);
@@ -536,7 +537,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       });
       if (ordersNeedingStatusPersist.length > 0) {
         ordersNeedingStatusPersist.forEach(item => {
-          void storage.updateOrderStatus(item.id, item.nextStatus, item.note).catch(() => {});
+          void storage.updateOrderStatus(item.id, item.nextStatus, item.note, undefined, undefined, store.id).catch(() => {});
         });
       }
       setLandingPages(loadedPages);
@@ -753,7 +754,7 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
     options?: { skipAutoCourier?: boolean }
   ) => {
     if (!store?.id) return;
-    const res = await storage.updateOrderStatus(orderId, newStatus, note, trackingCode, courierMeta);
+    const res = await storage.updateOrderStatus(orderId, newStatus, note, trackingCode, courierMeta, store.id);
     if (res.success) {
       const [updatedOrders, updatedPages] = await Promise.all([
         storage.getOrders(store.id),
@@ -1259,7 +1260,10 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       const res = await storage.updateOrderStatus(
         orderId,
         newStatus,
-        note || `تحديث جماعي للحالة (${ORDER_STAGE_LABELS[newStatus]})`
+        note || `تحديث جماعي للحالة (${ORDER_STAGE_LABELS[newStatus]})`,
+        undefined,
+        undefined,
+        store.id
       );
       if (res.success) {
         successCount += 1;
@@ -1339,7 +1343,8 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
           nextSt,
           res.message,
           res.trackingCode,
-          { provider: apiConfig.courierProvider, labelUrl: res.labelUrl }
+          { provider: apiConfig.courierProvider, labelUrl: res.labelUrl },
+          store.id
         );
         if (stRes.success) {
           sent += 1;
@@ -1681,7 +1686,10 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
       const upRes = await storage.updateOrderStatus(
         createdOrder.id,
         'confirmed',
-        'تم تأكيد الطلب وتحويله من قسم الطلبات المتروكة'
+        'تم تأكيد الطلب وتحويله من قسم الطلبات المتروكة',
+        undefined,
+        undefined,
+        store.id
       );
       if (upRes.success) {
         finalStatus = 'confirmed';
@@ -1758,27 +1766,49 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
           <Suspense fallback={null}>
             <LoginModal
               isOpen={loginModalOpen}
+              initialMode={loginModalMode}
               onClose={() => setLoginModalOpen(false)}
               onSuccess={() => setLoginModalOpen(false)}
             />
           </Suspense>
         )}
         <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl p-8 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/70 text-amber-600 flex items-center justify-center mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            لوحة إدارة متجرك الخاصة
+            لوحة إدارة متجرك الإلكتروني
           </h2>
           <p className="text-xs text-slate-500 leading-relaxed">
-            سجّل الدخول بحساب مالك المتجر للوصول إلى منشئ صفحات الهبوط والطلبات وإعدادات الـ API.
+            سجّل الدخول بحسابك أو أنشئ حساباً جديداً مجاناً لبدء متجرك وصفحات الهبوط في دقائق.
           </p>
           <div className="flex flex-col gap-2.5">
             <button
-              onClick={() => setLoginModalOpen(true)}
+              type="button"
+              onClick={() => {
+                setLoginModalMode('owner');
+                setLoginModalOpen(true);
+              }}
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md cursor-pointer"
             >
-              تسجيل دخول المالك
+              تسجيل الدخول (مالك أو موظف)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginModalMode('register');
+                setLoginModalOpen(true);
+              }}
+              className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 cursor-pointer"
+            >
+              إنشاء حساب متجر جديد (تجربة 14 يوماً مجاناً)
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoToStorefront()}
+              className="w-full py-2 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-semibold cursor-pointer"
+            >
+              العودة إلى المتجر
             </button>
           </div>
         </div>

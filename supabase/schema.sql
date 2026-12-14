@@ -1257,6 +1257,21 @@ DROP POLICY IF EXISTS platform_settings_admin ON public.platform_settings;
 CREATE POLICY platform_settings_admin ON public.platform_settings
     FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 
+-- Restrict anon SELECT on public.stores to public columns only (hides google_sheet_webhook)
+REVOKE SELECT ON public.stores FROM anon;
+GRANT SELECT (
+    id, owner_id, name, subdomain, custom_domain, description, announcement_text,
+    logo_url, brand_color, free_shipping_threshold, plan_id, status, phone,
+    default_whatsapp, default_pixel_id, tiktok_pixel_id, custom_wilaya_fees,
+    custom_wilaya_rates, storefront_theme, storefront_heading_font,
+    storefront_body_font, trial_ends_at, subscription_ends_at, created_at, updated_at
+) ON public.stores TO anon;
+
+-- Scope landing page slug uniqueness per store for multi-tenant SaaS
+ALTER TABLE public.landing_pages DROP CONSTRAINT IF EXISTS landing_pages_slug_key;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_landing_pages_store_slug_unique
+    ON public.landing_pages (store_id, lower(slug));
+
 -- Ensure service_role always has explicit schema/table privileges
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
