@@ -123,7 +123,7 @@ async function ensureReviewsHydrated(): Promise<void> {
   await reviewsHydrationPromise;
 }
 
-function persistReviewsStore() {
+async function persistReviewsStore(): Promise<boolean> {
   try {
     // Keep most recent 2000 invites to avoid unbounded growth
     const inviteEntries = Object.entries(reviewsStore.invites);
@@ -140,9 +140,9 @@ function persistReviewsStore() {
     }
     fs.writeFileSync(REVIEWS_FILE_PATH, JSON.stringify(reviewsStore, null, 2), 'utf8');
   } catch {
-    // non-fatal
+    // non-fatal on read-only serverless filesystems
   }
-  void writeSupabasePlatformSetting(REVIEWS_SETTING_KEY, reviewsStore);
+  return writeSupabasePlatformSetting(REVIEWS_SETTING_KEY, reviewsStore);
 }
 
 function makeInviteKey(storeId: string, orderNumber: string): string {
@@ -272,7 +272,7 @@ export function mountCustomerReviewRoutes(app: Express) {
     };
 
     reviewsStore.invites[key] = record;
-    persistReviewsStore();
+    await persistReviewsStore();
 
     res.json({
       ok: true,
@@ -327,7 +327,7 @@ export function mountCustomerReviewRoutes(app: Express) {
   });
 
   // 3. Public endpoint: Customer submits verified rating, comment, and optional product photo
-  app.post('/api/reviews/submit', (req: Request, res: Response) => {
+  app.post('/api/reviews/submit', async (req: Request, res: Response) => {
     const body = req.body || {};
     const token = String(body.token || '').trim();
     const verified = verifyReviewToken(token);
@@ -404,7 +404,7 @@ export function mountCustomerReviewRoutes(app: Express) {
     reviewsStore.reviews[id] = review;
     invite.submittedReviewId = id;
     reviewsStore.invites[key] = invite;
-    persistReviewsStore();
+    await persistReviewsStore();
 
     res.json({
       ok: true,
@@ -479,7 +479,7 @@ export function mountCustomerReviewRoutes(app: Express) {
     existing.status = status;
     existing.reviewedAt = new Date().toISOString();
     reviewsStore.reviews[reviewId] = existing;
-    persistReviewsStore();
+    await persistReviewsStore();
 
     res.json({ ok: true, review: existing });
   });
@@ -511,7 +511,7 @@ export function mountCustomerReviewRoutes(app: Express) {
       delete invite.submittedReviewId;
     }
     delete reviewsStore.reviews[reviewId];
-    persistReviewsStore();
+    await persistReviewsStore();
 
     res.json({ ok: true });
   });

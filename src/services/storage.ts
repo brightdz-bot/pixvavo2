@@ -2187,7 +2187,7 @@ class StorageService {
         // non-fatal
       }
 
-      const { error } = await supabase.rpc('update_order_status', {
+      const { data: rpcData, error } = await supabase.rpc('update_order_status', {
         p_order_id: orderId,
         p_new_status: newStatus,
         p_note: note || null,
@@ -2221,8 +2221,13 @@ class StorageService {
         return { success: false, error: 'لم يتم تحديث الحالة في قاعدة البيانات' };
       }
 
-      // Restore or re-deduct independent per-variant stock on cancel / un-cancel
+      const serverHandledVariantStock = Boolean(
+        rpcData && typeof rpcData === 'object' && (rpcData as any).variantStockHandled === true
+      );
+
+      // Legacy fallback: restore or re-deduct independent per-variant stock only when older DB RPC did not handle it atomically
       if (
+        !serverHandledVariantStock &&
         priorOrderSnapshot &&
         priorOrderSnapshot.landingPageId &&
         isUuid(priorOrderSnapshot.landingPageId)

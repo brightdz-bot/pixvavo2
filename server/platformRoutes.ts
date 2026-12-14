@@ -996,7 +996,7 @@ export function mountChargilyRawWebhookRoute(
             reqRec.reviewedBy = 'Chargily Pay (تلقائي)';
             reqRec.reviewedAt = new Date().toISOString();
           }
-          persistPlatformState();
+          await persistPlatformStateAsync();
           await syncStoreStatusToSupabase(storeId, {
             plan_id: planId,
             status: 'active',
@@ -1028,7 +1028,7 @@ export function mountChargilyRawWebhookRoute(
           amountDZD: Number(checkout?.amount || existing?.amountDZD || 0),
           updatedAt: new Date().toISOString()
         };
-        persistPlatformState();
+        await persistPlatformStateAsync();
 
         await syncOrderPaymentToSupabase(storeId, orderNumber, {
           payment_method: 'chargily',
@@ -1574,7 +1574,7 @@ export function mountPlatformRoutes(
       createdAt: existing?.createdAt || req.body?.createdAt || nowIso,
       updatedAt: nowIso
     };
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     const activePlan =
       platformState.plans.find(p => p.id === platformState.stores[storeId].planId) ||
@@ -1729,7 +1729,7 @@ export function mountPlatformRoutes(
         }
         requestRecord.transactionRef = String(data.id || '');
         platformState.subscriptionRequests.unshift(requestRecord);
-        persistPlatformState();
+        await persistPlatformStateAsync();
         res.json({
           ok: true,
           request: requestRecord,
@@ -1754,7 +1754,7 @@ export function mountPlatformRoutes(
     }
 
     platformState.subscriptionRequests.unshift(requestRecord);
-    persistPlatformState();
+    await persistPlatformStateAsync();
     res.json({ ok: true, request: requestRecord });
   });
 
@@ -1860,7 +1860,7 @@ export function mountPlatformRoutes(
         m => m.storeId === storeId && m.isActive
       ).length;
     }
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     res.json({ ok: true, member: sanitizeTeamMember(member) });
   });
@@ -1910,7 +1910,7 @@ export function mountPlatformRoutes(
         m => m.storeId === member.storeId && m.isActive
       ).length;
     }
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     res.json({ ok: true, member: sanitizeTeamMember(member) });
   });
@@ -1951,11 +1951,11 @@ export function mountPlatformRoutes(
         m => m.storeId === removed.storeId && m.isActive
       ).length;
     }
-    persistPlatformState();
+    await persistPlatformStateAsync();
     res.json({ ok: true });
   });
 
-  app.post('/api/team/login', (req: Request, res: Response) => {
+  app.post('/api/team/login', async (req: Request, res: Response) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
     const storeIdHint = String(req.body?.storeId || '').trim();
@@ -1988,7 +1988,7 @@ export function mountPlatformRoutes(
     }
 
     matched.lastLoginAt = new Date().toISOString();
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     const token = issueSignedToken({
       kind: 'staff',
@@ -2129,7 +2129,7 @@ export function mountPlatformRoutes(
         amountDZD,
         updatedAt: new Date().toISOString()
       };
-      persistPlatformState();
+      await persistPlatformStateAsync();
 
       await syncOrderPaymentToSupabase(storeId, orderNumber, {
         payment_method: 'chargily',
@@ -2181,7 +2181,7 @@ export function mountPlatformRoutes(
       transactionRef: transactionRef || undefined,
       updatedAt: new Date().toISOString()
     };
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     await syncOrderPaymentToSupabase(storeId, orderNumber, {
       payment_method: 'baridimob',
@@ -2239,7 +2239,7 @@ export function mountPlatformRoutes(
       transactionRef: existing?.transactionRef,
       updatedAt: new Date().toISOString()
     };
-    persistPlatformState();
+    await persistPlatformStateAsync();
 
     await syncOrderPaymentToSupabase(storeId, orderNumber, {
       payment_status: nextStatus
