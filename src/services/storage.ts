@@ -22,7 +22,12 @@ import {
   deleteAbandonedOrderInGoogleSheet
 } from './integrations';
 import { DEFAULT_ASSETS } from '../data/defaultAssets';
-import { createLevitatingLampLandingPage, LEVITATING_LAMP_SLUG } from '../data/starterTemplates';
+import {
+  createLevitatingLampLandingPage,
+  LEVITATING_LAMP_SLUG,
+  createSmartNeckMassagerLandingPage,
+  SMART_NECK_MASSAGER_SLUG
+} from '../data/starterTemplates';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS } from '../data/wilayas';
 import {
   isRealSheetOrderRow,
@@ -354,6 +359,10 @@ const INITIAL_STORES: Store[] = [
 ];
 
 const INITIAL_LANDING_PAGES: LandingPage[] = [
+  createSmartNeckMassagerLandingPage('store_bright_dz', {
+    id: 'lp_smart_neck_massager',
+    whatsappNumber: '213798353165'
+  }),
   createLevitatingLampLandingPage('store_bright_dz', {
     id: 'lp_levitating_lamp',
     whatsappNumber: '213798353165'
@@ -758,26 +767,46 @@ class StorageService {
       if (!Array.isArray(parsedPages)) {
         localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(INITIAL_LANDING_PAGES));
       } else {
+        let currentPages: LandingPage[] = parsedPages;
         const seededFlagKey = 'brightdz_seeded_levitating_lamp_v1';
         if (!localStorage.getItem(seededFlagKey)) {
-          const alreadyExists = parsedPages.some(
+          const alreadyExists = currentPages.some(
             (p: LandingPage) =>
               p?.id === 'lp_levitating_lamp' ||
               (typeof p?.slug === 'string' && p.slug.toLowerCase().startsWith(LEVITATING_LAMP_SLUG))
           );
           if (!alreadyExists) {
             const firstStoreId =
-              (parsedPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
             const lampPage = createLevitatingLampLandingPage(firstStoreId, {
               id: 'lp_levitating_lamp',
               whatsappNumber: '213798353165'
             });
-            localStorage.setItem(
-              LANDING_PAGES_KEY,
-              JSON.stringify([lampPage, ...parsedPages])
-            );
+            currentPages = [lampPage, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
           }
           localStorage.setItem(seededFlagKey, '1');
+        }
+
+        const neckMassagerSeededKey = 'brightdz_seeded_neck_massager_v1';
+        if (!localStorage.getItem(neckMassagerSeededKey)) {
+          const alreadyExists = currentPages.some(
+            (p: LandingPage) =>
+              p?.id === 'lp_smart_neck_massager' ||
+              (typeof p?.slug === 'string' &&
+                p.slug.toLowerCase().startsWith(SMART_NECK_MASSAGER_SLUG))
+          );
+          if (!alreadyExists) {
+            const firstStoreId =
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+            const massagerPage = createSmartNeckMassagerLandingPage(firstStoreId, {
+              id: 'lp_smart_neck_massager',
+              whatsappNumber: '213798353165'
+            });
+            currentPages = [massagerPage, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
+          }
+          localStorage.setItem(neckMassagerSeededKey, '1');
         }
       }
     } catch {

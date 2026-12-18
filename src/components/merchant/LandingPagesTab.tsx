@@ -25,6 +25,10 @@ import {
 } from '../../data/landingTemplates';
 import { DEFAULT_ASSETS } from '../../data/defaultAssets';
 import {
+  createSmartNeckMassagerLandingPage,
+  SMART_NECK_MASSAGER_SLUG
+} from '../../data/starterTemplates';
+import {
   HEADING_FONTS,
   BODY_FONTS,
   DEFAULT_HEADING_FONT,
@@ -241,6 +245,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [previewShowVideo, setPreviewShowVideo] = useState(false);
   const [editingVariantMediaKey, setEditingVariantMediaKey] = useState<string | null>(null);
   const [templatePickerMode, setTemplatePickerMode] = useState<'create' | 'switch' | null>(null);
+  const [isAddingStarterProduct, setIsAddingStarterProduct] = useState(false);
+
+  const hasNeckMassagerPage = landingPages.some(
+    p =>
+      p.id === 'lp_smart_neck_massager' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(SMART_NECK_MASSAGER_SLUG))
+  );
+
+  const handleAddSmartNeckMassagerTemplate = async () => {
+    if (isAddingStarterProduct) return;
+    setIsAddingStarterProduct(true);
+    try {
+      const randId = 'lp_jt88_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createSmartNeckMassagerLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${SMART_NECK_MASSAGER_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingStarterProduct(false);
+    }
+  };
 
   const isEditorOpen = Boolean(editingPage);
   const editingPageId = editingPage?.id || null;
@@ -4165,14 +4195,31 @@ export const LandingPagesTab: React.FC<Props> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setTemplatePickerMode('create')}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>إنشاء صفحة هبوط جديدة</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasNeckMassagerPage && (
+            <button
+              type="button"
+              onClick={handleAddSmartNeckMassagerTemplate}
+              disabled={isAddingStarterProduct}
+              className="px-4 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900/70 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingStarterProduct
+                  ? 'جاري إضافة مدلك الرقبة JT-88...'
+                  : 'إضافة منتج جاهز: مدلك الرقبة JT-88'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setTemplatePickerMode('create')}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إنشاء صفحة هبوط جديدة</span>
+          </button>
+        </div>
       </div>
 
       {landingPages.length === 0 ? (
