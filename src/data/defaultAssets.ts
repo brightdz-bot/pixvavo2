@@ -18,7 +18,13 @@ export const DEFAULT_ASSETS = {
   levitatingLampMain: '/assets/products/levitating-lamp-main.jpg',
   levitatingLampDesk: '/assets/products/levitating-lamp-desk.jpg',
   levitatingLampNight: '/assets/products/levitating-lamp-night.jpg',
-  levitatingLampDetail: '/assets/products/levitating-lamp-detail.jpg'
+  levitatingLampDetail: '/assets/products/levitating-lamp-detail.jpg',
+  neckMassagerMain: '/assets/products/neck-massager-main.jpg',
+  neckMassagerHeads: '/assets/products/neck-massager-heads.jpg',
+  neckMassagerControls: '/assets/products/neck-massager-controls.jpg',
+  neckMassagerWearing: '/assets/products/neck-massager-wearing.jpg',
+  neckMassagerFit: '/assets/products/neck-massager-fit.jpg',
+  neckMassagerBox: '/assets/products/neck-massager-box.jpg'
 };
 
 /**
@@ -34,7 +40,13 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/levitating-lamp-main.jpg': '/assets/products/levitating-lamp-main.webp',
   '/assets/products/levitating-lamp-desk.jpg': '/assets/products/levitating-lamp-desk.webp',
   '/assets/products/levitating-lamp-night.jpg': '/assets/products/levitating-lamp-night.webp',
-  '/assets/products/levitating-lamp-detail.jpg': '/assets/products/levitating-lamp-detail.webp'
+  '/assets/products/levitating-lamp-detail.jpg': '/assets/products/levitating-lamp-detail.webp',
+  '/assets/products/neck-massager-main.jpg': '/assets/products/neck-massager-main.webp',
+  '/assets/products/neck-massager-heads.jpg': '/assets/products/neck-massager-heads.webp',
+  '/assets/products/neck-massager-controls.jpg': '/assets/products/neck-massager-controls.webp',
+  '/assets/products/neck-massager-wearing.jpg': '/assets/products/neck-massager-wearing.webp',
+  '/assets/products/neck-massager-fit.jpg': '/assets/products/neck-massager-fit.webp',
+  '/assets/products/neck-massager-box.jpg': '/assets/products/neck-massager-box.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {
