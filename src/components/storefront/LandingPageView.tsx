@@ -409,6 +409,14 @@ export const LandingPageView: React.FC<Props> = ({
   const [promoCodesEnabled, setPromoCodesEnabled] = useState<boolean>(
     () => storage.getLocalStoreApiConfig(store.id)?.promoCodesEnabled !== false
   );
+  const [requirePhoneConfirm, setRequirePhoneConfirm] = useState<boolean>(
+    () => Boolean(storage.getLocalStoreApiConfig(store.id)?.requirePhoneConfirm)
+  );
+  const [pixelPurchaseOnlyOnConfirmed, setPixelPurchaseOnlyOnConfirmed] = useState<boolean>(
+    () => Boolean(storage.getLocalStoreApiConfig(store.id)?.pixelPurchaseOnlyOnConfirmed)
+  );
+  const [phoneConfirmModalOpen, setPhoneConfirmModalOpen] = useState(false);
+  const confirmedPhoneForSubmitRef = useRef<string>('');
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<{
     code: string;
@@ -615,6 +623,8 @@ export const LandingPageView: React.FC<Props> = ({
     const localCfg = storage.getLocalStoreApiConfig(store.id);
     if (localCfg) {
       setPromoCodesEnabled(localCfg.promoCodesEnabled !== false);
+      setRequirePhoneConfirm(Boolean(localCfg.requirePhoneConfirm));
+      setPixelPurchaseOnlyOnConfirmed(Boolean(localCfg.pixelPurchaseOnlyOnConfirmed));
       setWaTemplates({
         confirm: localCfg.whatsappConfirmTemplate || '',
         shipping: localCfg.whatsappShippingTemplate || ''
@@ -646,6 +656,12 @@ export const LandingPageView: React.FC<Props> = ({
             setPromoInput('');
             setPromoError(null);
           }
+        }
+        if (typeof data.requirePhoneConfirm === 'boolean') {
+          setRequirePhoneConfirm(data.requirePhoneConfirm);
+        }
+        if (typeof data.pixelPurchaseOnlyOnConfirmed === 'boolean') {
+          setPixelPurchaseOnlyOnConfirmed(data.pixelPurchaseOnlyOnConfirmed);
         }
         setWaTemplates(prev => ({
           confirm: data.whatsappConfirmTemplate || prev.confirm,
@@ -1215,6 +1231,18 @@ export const LandingPageView: React.FC<Props> = ({
       // ignore storage errors
     }
 
+    // 5. Optional 1-tap phone confirmation shield (blocks accidental clicks & typos)
+    if (
+      requirePhoneConfirm &&
+      showFieldPhone &&
+      confirmedPhoneForSubmitRef.current !== cleanPhone
+    ) {
+      setPhoneConfirmModalOpen(true);
+      return;
+    }
+
+    confirmedPhoneForSubmitRef.current = '';
+    setPhoneConfirmModalOpen(false);
     submitLockRef.current = true;
     setIsSubmitting(true);
     let res: Awaited<ReturnType<typeof storage.placeOrder>>;
@@ -1310,7 +1338,9 @@ export const LandingPageView: React.FC<Props> = ({
       tiktokPixelId: effectiveTiktokPixelId,
       customerPhone: cleanPhone,
       customerName: cleanName,
-      wilayaName: finalWilayaName
+      wilayaName: finalWilayaName,
+      eventMode: pixelPurchaseOnlyOnConfirmed ? 'lead' : 'purchase',
+      skipTracking: Boolean(res.order.fraudFlags && res.order.fraudFlags.length > 0)
     });
 
     if (showFieldPhone) {
@@ -5243,6 +5273,81 @@ export const LandingPageView: React.FC<Props> = ({
               alt={page.title}
               className="w-full max-h-[82vh] object-contain rounded-2xl bg-slate-900 shadow-2xl"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Optional 1-Tap Phone Number Confirmation Shield (Anti-Fake / Anti-Typo) */}
+      {phoneConfirmModalOpen && (
+        <div
+          className="fixed inset-0 z-[98] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPhoneConfirmModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl p-6 shadow-2xl border space-y-4 text-center"
+            style={{
+              backgroundColor: theme.surfaceColor,
+              borderColor: theme.borderColor,
+              color: theme.textColor
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center">
+              <Phone className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-lg font-black">
+                {locale === 'fr' ? 'Confirmez votre numéro de téléphone' : 'تأكيد رقم هاتفك قبل إرسال الطلب'}
+              </h3>
+              <p className="text-xs opacity-75">
+                {locale === 'fr'
+                  ? 'Vérifiez que ce numéro est correct pour confirmer la livraison :'
+                  : 'تأكد أن هذا الرقم صحيح وشغّال حتى نتمكن من تأكيد طلبك وشحنه لك:'}
+              </p>
+            </div>
+            <div
+              className="py-3 px-4 rounded-xl font-mono text-2xl font-black tracking-widest border"
+              dir="ltr"
+              style={{
+                backgroundColor: theme.softTintColor,
+                borderColor: theme.borderColor,
+                color: theme.primaryColor
+              }}
+            >
+              {(validateAlgerianPhone(phone).normalized || phone).replace(
+                /^(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/,
+                '$1 $2 $3 $4 $5'
+              )}
+            </div>
+            <div className="text-xs opacity-80">
+              {page.title} · <strong dir="ltr">{formatDZD(grandTotal)}</strong>
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  const normalized = validateAlgerianPhone(phone).normalized;
+                  confirmedPhoneForSubmitRef.current = normalized || phone.trim();
+                  setPhoneConfirmModalOpen(false);
+                  void handleCheckoutSubmit({ preventDefault: () => {} } as React.FormEvent);
+                }}
+                className="w-full py-3.5 px-4 rounded-xl text-white font-black text-sm shadow-lg cursor-pointer transition-transform active:scale-[0.98] disabled:opacity-60"
+                style={{ backgroundColor: theme.primaryColor }}
+              >
+                {locale === 'fr'
+                  ? 'Oui, mon numéro est correct — Confirmer'
+                  : 'نعم، رقمي صحيح — أرسل الطلب الآن'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhoneConfirmModalOpen(false)}
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold border cursor-pointer opacity-80 hover:opacity-100"
+                style={{ borderColor: theme.borderColor }}
+              >
+                {locale === 'fr' ? 'Modifier le numéro' : 'تعديل رقم الهاتف'}
+              </button>
+            </div>
           </div>
         </div>
       )}

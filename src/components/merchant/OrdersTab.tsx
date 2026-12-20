@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   BlacklistEntry,
+  BlockedIpEntry,
   CallCenterAgent,
   CallCenterStatus,
   DeliveryType,
@@ -19,7 +20,8 @@ import {
   exportOrdersToCourierCsv,
   exportOrdersToExcel,
   normalizePhoneCanonical,
-  normalizeWhatsAppNumber
+  normalizeWhatsAppNumber,
+  syncStoreIpBlock
 } from '../../services/integrations';
 import { ORDERS_SQL_MIGRATION_SNIPPET } from '../../services/storage';
 import { Code128Barcode } from '../common/Code128Barcode';
@@ -111,6 +113,9 @@ interface Props {
         | 'dailyMaxOrdersPerPhone'
         | 'autoFlagReturnsThreshold'
         | 'blacklistedPhones'
+        | 'blacklistedIps'
+        | 'requirePhoneConfirm'
+        | 'pixelPurchaseOnlyOnConfirmed'
       >
     >,
     successMsg?: string
@@ -144,6 +149,9 @@ interface Props {
 interface OrderFraudFlags {
   isBlacklisted: boolean;
   blacklistReason?: string;
+  isIpBlocked: boolean;
+  isSameIpMultiPhone: boolean;
+  sameIpDistinctPhonesCount: number;
   isDuplicate: boolean;
   duplicateOrders: Order[];
   totalOrdersByPhone: number;
@@ -222,6 +230,12 @@ export const OrdersTab: React.FC<Props> = ({
   const [afReturnThreshold, setAfReturnThreshold] = useState<number>(
     apiConfig?.autoFlagReturnsThreshold ?? 2
   );
+  const [afRequirePhoneConfirm, setAfRequirePhoneConfirm] = useState<boolean>(
+    Boolean(apiConfig?.requirePhoneConfirm)
+  );
+  const [afPixelConfirmedOnly, setAfPixelConfirmedOnly] = useState<boolean>(
+    Boolean(apiConfig?.pixelPurchaseOnlyOnConfirmed)
+  );
   const [newBlacklistPhone, setNewBlacklistPhone] = useState('');
   const [newBlacklistReason, setNewBlacklistReason] = useState('');
   const [isSavingFraud, setIsSavingFraud] = useState(false);
@@ -231,11 +245,15 @@ export const OrdersTab: React.FC<Props> = ({
     setAfDailyMax(apiConfig?.dailyMaxOrdersPerPhone ?? 2);
     setAfDupWindowHours(apiConfig?.duplicateWindowHours ?? 24);
     setAfReturnThreshold(apiConfig?.autoFlagReturnsThreshold ?? 2);
+    setAfRequirePhoneConfirm(Boolean(apiConfig?.requirePhoneConfirm));
+    setAfPixelConfirmedOnly(Boolean(apiConfig?.pixelPurchaseOnlyOnConfirmed));
   }, [
     apiConfig?.antiFraudEnabled,
     apiConfig?.dailyMaxOrdersPerPhone,
     apiConfig?.duplicateWindowHours,
-    apiConfig?.autoFlagReturnsThreshold
+    apiConfig?.autoFlagReturnsThreshold,
+    apiConfig?.requirePhoneConfirm,
+    apiConfig?.pixelPurchaseOnlyOnConfirmed
   ]);
 
   // Keep selectedIds synced with existing orders
@@ -315,18 +333,34 @@ export const OrdersTab: React.FC<Props> = ({
     return map;
   }, [apiConfig?.blacklistedPhones]);
 
+  const blockedIpMap = useMemo(() => {
+    const map = new Map<string, BlockedIpEntry>();
+    for (const entry of apiConfig?.blacklistedIps || []) {
+      const k = String(entry?.ipHash || '').trim();
+      if (k) map.set(k, entry);
+    }
+    return map;
+  }, [apiConfig?.blacklistedIps]);
+
   const fraudFlagsByOrderId = useMemo(() => {
     const enabled = apiConfig?.antiFraudEnabled ?? true;
     const dupWindowMs = Math.max(1, Number(apiConfig?.duplicateWindowHours ?? 24)) * 3600 * 1000;
     const returnThresh = Math.max(1, Number(apiConfig?.autoFlagReturnsThreshold ?? 2));
 
     const ordersByPhone = new Map<string, Order[]>();
+    const distinctPhonesByIp = new Map<string, Set<string>>();
     for (const o of orders) {
       const key = normalizePhoneCanonical(o.customerPhone);
-      if (!key) continue;
-      const list = ordersByPhone.get(key);
-      if (list) list.push(o);
-      else ordersByPhone.set(key, [o]);
+      if (key) {
+        const list = ordersByPhone.get(key);
+        if (list) list.push(o);
+        else ordersByPhone.set(key, [o]);
+      }
+      if (o.clientIpHash && key) {
+        const set = distinctPhonesByIp.get(o.clientIpHash) || new Set<string>();
+        set.add(key);
+        distinctPhonesByIp.set(o.clientIpHash, set);
+      }
     }
 
     const result = new Map<string, OrderFraudFlags>();
@@ -343,6 +377,14 @@ export const OrdersTab: React.FC<Props> = ({
           Math.abs(new Date(other.createdAt).getTime() - orderTs) <= dupWindowMs
       );
       const cancelledCount = samePhoneOrders.filter(x => x.status === 'cancelled').length;
+      const sameIpPhonesCount = o.clientIpHash
+        ? distinctPhonesByIp.get(o.clientIpHash)?.size || 0
+        : 0;
+      const isIpBlocked = enabled && Boolean(o.clientIpHash && blockedIpMap.has(o.clientIpHash));
+      const isSameIpMultiPhone =
+        enabled &&
+        (sameIpPhonesCount >= 2 ||
+          Boolean(o.fraudFlags?.includes('same_ip_multiple_phones')));
 
       const isBlacklisted = enabled && Boolean(blEntry);
       const isDuplicate = enabled && otherRecent.length > 0 && o.status !== 'cancelled';
@@ -351,18 +393,23 @@ export const OrdersTab: React.FC<Props> = ({
       result.set(o.id, {
         isBlacklisted,
         blacklistReason: blEntry?.reason,
+        isIpBlocked,
+        isSameIpMultiPhone,
+        sameIpDistinctPhonesCount: sameIpPhonesCount,
         isDuplicate,
         duplicateOrders: otherRecent,
         totalOrdersByPhone: samePhoneOrders.length,
         cancelledCountByPhone: cancelledCount,
         isHighReturnRisk,
-        hasAnyFlag: isBlacklisted || isDuplicate || isHighReturnRisk
+        hasAnyFlag:
+          isBlacklisted || isIpBlocked || isSameIpMultiPhone || isDuplicate || isHighReturnRisk
       });
     }
     return result;
   }, [
     orders,
     blacklistMap,
+    blockedIpMap,
     apiConfig?.antiFraudEnabled,
     apiConfig?.duplicateWindowHours,
     apiConfig?.autoFlagReturnsThreshold
@@ -770,6 +817,52 @@ export const OrdersTab: React.FC<Props> = ({
     setNewBlacklistReason('');
   };
 
+  const handleToggleBlockIp = async (
+    ipHash: string,
+    ipMasked?: string,
+    blockedPhone?: string,
+    defaultReason?: string
+  ) => {
+    if (!onSaveAntiFraudConfig || !ipHash) return;
+    const currentIps = apiConfig?.blacklistedIps || [];
+    const exists = currentIps.some(e => e.ipHash === ipHash);
+    if (exists) {
+      await syncStoreIpBlock({
+        storeId: store.id,
+        ipHash,
+        action: 'unblock'
+      });
+      await onSaveAntiFraudConfig(
+        { blacklistedIps: currentIps.filter(e => e.ipHash !== ipHash) },
+        `تم فك حظر الجهاز (${ipMasked || ipHash.slice(0, 8)})`
+      );
+    } else {
+      const reason = defaultReason || 'حظر جهاز مشبوه / طلبات وهمية';
+      await syncStoreIpBlock({
+        storeId: store.id,
+        ipHash,
+        ipMasked,
+        blockedPhone,
+        reason,
+        action: 'block'
+      });
+      const nextIps: BlockedIpEntry[] = [
+        {
+          ipHash,
+          ipMasked: ipMasked || 'جهاز محظور',
+          blockedPhone,
+          reason,
+          addedAt: new Date().toISOString()
+        },
+        ...currentIps
+      ];
+      await onSaveAntiFraudConfig(
+        { blacklistedIps: nextIps },
+        `تم حظر الجهاز (${ipMasked || ipHash.slice(0, 8)}) نهائياً من الطلب`
+      );
+    }
+  };
+
   const handleSaveFraudSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onSaveAntiFraudConfig) return;
@@ -778,7 +871,9 @@ export const OrdersTab: React.FC<Props> = ({
       antiFraudEnabled: afEnabled,
       dailyMaxOrdersPerPhone: Math.max(0, Number(afDailyMax) || 0),
       duplicateWindowHours: Math.max(1, Number(afDupWindowHours) || 24),
-      autoFlagReturnsThreshold: Math.max(1, Number(afReturnThreshold) || 2)
+      autoFlagReturnsThreshold: Math.max(1, Number(afReturnThreshold) || 2),
+      requirePhoneConfirm: afRequirePhoneConfirm,
+      pixelPurchaseOnlyOnConfirmed: afPixelConfirmedOnly
     });
     setIsSavingFraud(false);
     setFraudModalOpen(false);
@@ -1755,38 +1850,72 @@ export const OrdersTab: React.FC<Props> = ({
                     <span>
                       {selectedFraudFlags.isBlacklisted
                         ? `تحذير: الرقم محظور في القائمة السوداء (${selectedFraudFlags.blacklistReason || 'عميل مرتجعات'})`
-                        : selectedFraudFlags.isDuplicate
-                          ? `تنبيه طلب مكرر: هذا الرقم سجّل ${selectedFraudFlags.duplicateOrders.length + 1} طلبات خلال آخر ${apiConfig?.duplicateWindowHours ?? 24} ساعة`
-                          : selectedFraudFlags.isHighReturnRisk
-                            ? `تنبيه مخاطر: لدى هذا الرقم ${selectedFraudFlags.cancelledCountByPhone} طلبات ملغاة/مرتجعة`
-                            : `فحص الحماية سليم — إجمالي طلبات الرقم: ${selectedFraudFlags.totalOrdersByPhone}`}
+                        : selectedFraudFlags.isIpBlocked
+                          ? `تحذير: هذا الجهاز (IP: ${selectedOrder.clientIpMasked || 'محظور'}) مدرج في قائمة الأجهزة المحظورة`
+                          : selectedFraudFlags.isSameIpMultiPhone
+                            ? `تنبيه طلب وهمي محتمل: نفس الجهاز (${selectedOrder.clientIpMasked || 'IP'}) طلب بـ ${Math.max(2, selectedFraudFlags.sameIpDistinctPhonesCount)} أرقام هاتف مختلفة!`
+                            : selectedFraudFlags.isDuplicate
+                              ? `تنبيه طلب مكرر: هذا الرقم سجّل ${selectedFraudFlags.duplicateOrders.length + 1} طلبات خلال آخر ${apiConfig?.duplicateWindowHours ?? 24} ساعة`
+                              : selectedFraudFlags.isHighReturnRisk
+                                ? `تنبيه مخاطر: لدى هذا الرقم ${selectedFraudFlags.cancelledCountByPhone} طلبات ملغاة/مرتجعة`
+                                : `فحص الحماية سليم — إجمالي طلبات الرقم: ${selectedFraudFlags.totalOrdersByPhone}${selectedOrder.clientIpMasked ? ` · IP: ${selectedOrder.clientIpMasked}` : ''}`}
                     </span>
                   </div>
 
                   {onSaveAntiFraudConfig && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleToggleBlacklistPhone(
-                          selectedOrder.customerPhone,
-                          selectedFraudFlags.cancelledCountByPhone > 0
-                            ? `مرتجع/إلغاء (${selectedFraudFlags.cancelledCountByPhone} مرات)`
-                            : 'حظر من تفاصيل الطلب'
-                        )
-                      }
-                      className={`px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                        selectedFraudFlags.isBlacklisted
-                          ? 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                          : 'bg-rose-600 hover:bg-rose-500 text-white'
-                      }`}
-                    >
-                      <Ban className="w-3 h-3" />
-                      <span>
-                        {selectedFraudFlags.isBlacklisted
-                          ? 'إزالة من القائمة السوداء'
-                          : 'حظر الرقم (قائمة سوداء)'}
-                      </span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleBlacklistPhone(
+                            selectedOrder.customerPhone,
+                            selectedFraudFlags.cancelledCountByPhone > 0
+                              ? `مرتجع/إلغاء (${selectedFraudFlags.cancelledCountByPhone} مرات)`
+                              : 'حظر من تفاصيل الطلب'
+                          )
+                        }
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                          selectedFraudFlags.isBlacklisted
+                            ? 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            : 'bg-rose-600 hover:bg-rose-500 text-white'
+                        }`}
+                      >
+                        <Ban className="w-3 h-3" />
+                        <span>
+                          {selectedFraudFlags.isBlacklisted
+                            ? 'إزالة الرقم من الحظر'
+                            : 'حظر الرقم'}
+                        </span>
+                      </button>
+
+                      {selectedOrder.clientIpHash && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleToggleBlockIp(
+                              selectedOrder.clientIpHash!,
+                              selectedOrder.clientIpMasked,
+                              selectedOrder.customerPhone,
+                              selectedFraudFlags.isSameIpMultiPhone
+                                ? 'طلبات وهمية بأرقام مختلفة من نفس الجهاز'
+                                : 'حظر جهاز من تفاصيل الطلب'
+                            )
+                          }
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                            selectedFraudFlags.isIpBlocked
+                              ? 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                              : 'bg-slate-900 hover:bg-slate-800 dark:bg-rose-900/80 dark:hover:bg-rose-800 text-white'
+                          }`}
+                        >
+                          <ShieldAlert className="w-3 h-3" />
+                          <span>
+                            {selectedFraudFlags.isIpBlocked
+                              ? 'فك حظر الجهاز (IP)'
+                              : `حظر الجهاز (${selectedOrder.clientIpMasked || 'IP'})`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -2600,6 +2729,42 @@ export const OrdersTab: React.FC<Props> = ({
                 </div>
               </div>
 
+              <div className="space-y-2 pt-1">
+                <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      تفعيل نافذة تأكيد رقم الهاتف قبل الإرسال
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      تظهر نافذة سريعة تعرض الرقم بخط كبير لتأكيده بنقرة واحدة قبل تسجيل الطلب (تقلّل الأرقام الخاطئة والنقرات العشوائية)
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={afRequirePhoneConfirm}
+                    onChange={e => setAfRequirePhoneConfirm(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 accent-emerald-600 shrink-0"
+                  />
+                </label>
+
+                <label className="flex items-start justify-between gap-3 p-3 rounded-xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/30 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      حماية إعلانات Meta / TikTok: إرسال Purchase بعد تأكيد الطلب فقط
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      يُرسل حدث Lead عند الطلب، ولا يُرسل حدث Purchase عبر CAPI إلا بعد تأكيدك للطلب — يمنع الطلبات الوهمية من تخريب خوارزمية الإعلان
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={afPixelConfirmedOnly}
+                    onChange={e => setAfPixelConfirmedOnly(e.target.checked)}
+                    className="w-4 h-4 mt-0.5 accent-indigo-600 shrink-0"
+                  />
+                </label>
+              </div>
+
               <div className="flex justify-end">
                 <button
                   type="submit"
@@ -2669,6 +2834,50 @@ export const OrdersTab: React.FC<Props> = ({
                         onClick={() => handleToggleBlacklistPhone(entry.phone)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
                         title="إزالة من القائمة السوداء"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Blocked Devices (IPs) Management */}
+            <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-amber-600" />
+                <span>الأجهزة المحظورة بالـ IP ({apiConfig?.blacklistedIps?.length || 0})</span>
+              </h4>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                يمكنك حظر جهاز أي طلب وهمي بنقرة واحدة من داخل تفاصيل الطلب لمنع تكرار الطلبات بأرقام هاتف مختلفة من نفس الجهاز.
+              </p>
+              <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+                {(apiConfig?.blacklistedIps || []).length === 0 ? (
+                  <div className="p-3 text-center text-xs text-slate-400">
+                    لا توجد أجهزة محظورة حالياً
+                  </div>
+                ) : (
+                  (apiConfig?.blacklistedIps || []).map(entry => (
+                    <div
+                      key={entry.ipHash}
+                      className="p-3 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                          {entry.ipMasked || entry.ipHash.slice(0, 10)}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {entry.reason || 'جهاز محظور'}
+                          {entry.blockedPhone ? ` · آخر رقم: ${entry.blockedPhone}` : ''} ·{' '}
+                          {new Date(entry.addedAt).toLocaleDateString('ar-DZ')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBlockIp(entry.ipHash, entry.ipMasked)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                        title="فك حظر الجهاز"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>

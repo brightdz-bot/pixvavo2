@@ -109,6 +109,9 @@ function ensureMetaPixelLoaded(pixelId: string | undefined): string {
       })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     }
     if (window.fbq && !initializedPixels.has(cleanId)) {
+      // Disable Meta Automatic Events (autoConfig) so CTA button clicks and failed
+      // form validation attempts are never misclassified as phantom Purchase events.
+      window.fbq('set', 'autoConfig', false, cleanId);
       window.fbq('init', cleanId);
       initializedPixels.add(cleanId);
     }
@@ -317,6 +320,40 @@ export function trackMetaPixelInitiateCheckout(
   }
 }
 
+const sentPurchaseOrders = new Set<string>();
+const SENT_PURCHASE_STORAGE_KEY = 'brightdz_sent_purchase_orders_v1';
+
+function hasAlreadyTrackedPurchase(orderKey: string): boolean {
+  if (sentPurchaseOrders.has(orderKey)) return true;
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const raw = sessionStorage.getItem(SENT_PURCHASE_STORAGE_KEY);
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list) && list.includes(orderKey)) {
+        sentPurchaseOrders.add(orderKey);
+        return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return false;
+}
+
+function markPurchaseTracked(orderKey: string): void {
+  sentPurchaseOrders.add(orderKey);
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      const raw = sessionStorage.getItem(SENT_PURCHASE_STORAGE_KEY);
+      const list: string[] = raw ? JSON.parse(raw) : [];
+      const next = Array.from(new Set([...(Array.isArray(list) ? list : []), orderKey])).slice(-40);
+      sessionStorage.setItem(SENT_PURCHASE_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
 export function trackMetaPixelPurchase(
   pixelId: string | undefined,
   contentName: string,
@@ -330,26 +367,38 @@ export function trackMetaPixelPurchase(
     customerPhone?: string;
     customerName?: string;
     wilayaName?: string;
+    eventMode?: 'purchase' | 'lead';
+    skipTracking?: boolean;
   }
 ): void {
+  if (options?.skipTracking) return;
+  const cleanOrderNum = String(orderNumber || '').replace(/^#/, '').trim().toUpperCase();
+  const numericValue = Math.round(Number(value) || 0);
+  if (!cleanOrderNum || numericValue <= 0) return;
+
+  const eventMode = options?.eventMode === 'lead' ? 'lead' : 'purchase';
+  const metaEventName = eventMode === 'lead' ? 'Lead' : 'Purchase';
+  const dedupeKey = `${eventMode}_${cleanOrderNum}`;
+  if (hasAlreadyTrackedPurchase(dedupeKey)) return;
+  markPurchaseTracked(dedupeKey);
+
   const { fbp, fbc } = captureMetaAttributionCookies();
   const cleanId = ensureMetaPixelLoaded(pixelId);
-  const eventId = `purchase_${orderNumber}`;
-  const numericValue = Math.round(Number(value) || 0);
+  const eventId = `${eventMode}_${cleanOrderNum}`;
 
   if (cleanId && typeof window !== 'undefined' && window.fbq) {
     try {
       window.fbq(
         'track',
-        'Purchase',
+        metaEventName,
         {
           content_name: contentName,
           content_type: 'product',
-          content_ids: options?.contentId ? [options.contentId] : [orderNumber],
+          content_ids: options?.contentId ? [options.contentId] : [cleanOrderNum],
           num_items: options?.numItems || 1,
           value: numericValue,
           currency: 'DZD',
-          order_id: orderNumber
+          order_id: cleanOrderNum
         },
         { eventID: eventId }
       );
@@ -361,12 +410,12 @@ export function trackMetaPixelPurchase(
   if (options?.tiktokPixelId?.trim() && typeof window !== 'undefined' && window.ttq) {
     try {
       window.ttq.track(
-        'CompletePayment',
+        eventMode === 'lead' ? 'SubmitForm' : 'CompletePayment',
         {
           content_name: contentName,
           value: numericValue,
           currency: 'DZD',
-          order_id: orderNumber
+          order_id: cleanOrderNum
         },
         { event_id: eventId }
       );
@@ -382,9 +431,9 @@ export function trackMetaPixelPurchase(
       body: JSON.stringify({
         storeId: options.storeId,
         pixelId: cleanId || undefined,
-        eventName: 'Purchase',
+        eventName: metaEventName,
         eventId,
-        orderNumber,
+        orderNumber: cleanOrderNum,
         value: numericValue,
         contentName,
         contentId: options.contentId,
@@ -397,6 +446,60 @@ export function trackMetaPixelPurchase(
         pageUrl: typeof window !== 'undefined' ? window.location.href : ''
       })
     }).catch(() => {});
+  }
+}
+
+export async function sendConfirmedOrderPurchaseCapi(
+  order: Order,
+  config?: StoreApiConfig | null
+): Promise<void> {
+  if (!order?.storeId || !order?.orderNumber || Number(order.total) <= 0) return;
+  if (!config?.metaCapiEnabled && !config?.tiktokEventsEnabled) return;
+  try {
+    const authHeaders = await getMerchantAuthHeaders();
+    const cleanOrderNum = String(order.orderNumber).replace(/^#/, '').trim().toUpperCase();
+    await fetch('/api/integrations/track-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({
+        storeId: order.storeId,
+        pixelId: config?.metaPixelId || undefined,
+        eventName: 'Purchase',
+        eventId: `purchase_${cleanOrderNum}`,
+        orderNumber: cleanOrderNum,
+        value: Math.round(Number(order.total) || 0),
+        contentName: order.bundleLabel || order.items?.[0]?.title || 'Confirmed Order',
+        contentId: order.landingPageId || order.items?.[0]?.productId || cleanOrderNum,
+        numItems: Math.max(1, order.items?.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0) || 1),
+        customerPhone: order.customerPhone,
+        customerName: order.customerName,
+        wilayaName: order.wilayaName,
+        confirmedByMerchant: true
+      })
+    });
+  } catch {
+    // Non-fatal background CAPI dispatch
+  }
+}
+
+export async function syncStoreIpBlock(params: {
+  storeId: string;
+  ipHash: string;
+  ipMasked?: string;
+  blockedPhone?: string;
+  reason?: string;
+  action: 'block' | 'unblock';
+}): Promise<boolean> {
+  try {
+    const authHeaders = await getMerchantAuthHeaders();
+    const res = await fetch('/api/orders/ip-block', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify(params)
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

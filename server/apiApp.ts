@@ -35,6 +35,7 @@ import {
   createStrictCorsMiddleware
 } from './securityHeaders.ts';
 import {
+  deriveSigningSecret,
   getSupabaseAdminCredentials,
   isSafeGoogleAppsScriptUrl,
   isSafePublicHttpUrl,
@@ -86,6 +87,15 @@ export interface ServerStoreApiConfig {
   dailyMaxOrdersPerPhone?: number;
   autoFlagReturnsThreshold?: number;
   blacklistedPhones?: Array<{ phone: string; reason?: string; addedAt?: string }>;
+  blacklistedIps?: Array<{
+    ipHash: string;
+    ipMasked: string;
+    reason?: string;
+    blockedPhone?: string;
+    addedAt?: string;
+  }>;
+  requirePhoneConfirm?: boolean;
+  pixelPurchaseOnlyOnConfirmed?: boolean;
   promoCodesEnabled?: boolean;
   promoCoupons?: Array<{
     id: string;
@@ -145,6 +155,49 @@ const RUNTIME_ABANDONED_PATH = process.env.VERCEL
 const storeConfigMap = new Map<string, ServerStoreApiConfig>();
 const recentPhoneOrdersMap = new Map<string, number[]>();
 const recentIpOrdersMap = new Map<string, number[]>();
+const sentCapiPurchaseMap = new Map<string, number>();
+
+function extractClientIp(req: Request): string {
+  const cfIp = String(req.headers['cf-connecting-ip'] || '').trim();
+  const realIp = String(req.headers['x-real-ip'] || '').trim();
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')[0]
+    .trim();
+  const raw = cfIp || forwarded || realIp || String(req.ip || req.socket?.remoteAddress || '').trim();
+  return raw.replace(/^::ffff:/i, '').trim().slice(0, 64);
+}
+
+let cachedIpHashSecret = '';
+function getIpHashSecret(): string {
+  if (!cachedIpHashSecret) {
+    cachedIpHashSecret = deriveSigningSecret('anti_fraud_ip_hash_v1', 'SESSION_SECRET');
+  }
+  return cachedIpHashSecret;
+}
+
+function hashClientIp(storeId: string, rawIp: string): string {
+  const cleanIp = String(rawIp || '').trim().toLowerCase();
+  if (!cleanIp) return '';
+  return crypto
+    .createHmac('sha256', getIpHashSecret())
+    .update(`${storeId}:${cleanIp}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+function maskClientIp(rawIp: string): string {
+  const cleanIp = String(rawIp || '').trim();
+  if (!cleanIp) return '';
+  if (cleanIp.includes('.')) {
+    const parts = cleanIp.split('.');
+    if (parts.length === 4) return `${parts[0]}.${parts[1]}.*.*`;
+  }
+  if (cleanIp.includes(':')) {
+    const parts = cleanIp.split(':').filter(Boolean);
+    return `${parts.slice(0, 2).join(':')}:*:*`;
+  }
+  return cleanIp.slice(0, 6) + '***';
+}
 
 interface CachedAbandonedOrder {
   id: string;
@@ -791,7 +844,16 @@ async function resolveConfigAsync(body: any): Promise<ServerStoreApiConfig> {
     smsAuthToken: incoming.smsAuthToken ?? cached?.smsAuthToken ?? '',
     smsFromNumber: incoming.smsFromNumber ?? cached?.smsFromNumber ?? '',
     smsWebhookUrl: incoming.smsWebhookUrl ?? cached?.smsWebhookUrl ?? '',
-    smsRecipients: incoming.smsRecipients ?? cached?.smsRecipients ?? ''
+    smsRecipients: incoming.smsRecipients ?? cached?.smsRecipients ?? '',
+    antiFraudEnabled: incoming.antiFraudEnabled ?? cached?.antiFraudEnabled ?? true,
+    duplicateWindowHours: incoming.duplicateWindowHours ?? cached?.duplicateWindowHours ?? 24,
+    dailyMaxOrdersPerPhone: incoming.dailyMaxOrdersPerPhone ?? cached?.dailyMaxOrdersPerPhone ?? 2,
+    autoFlagReturnsThreshold: incoming.autoFlagReturnsThreshold ?? cached?.autoFlagReturnsThreshold ?? 2,
+    blacklistedPhones: incoming.blacklistedPhones ?? cached?.blacklistedPhones ?? [],
+    blacklistedIps: incoming.blacklistedIps ?? cached?.blacklistedIps ?? [],
+    requirePhoneConfirm: incoming.requirePhoneConfirm ?? cached?.requirePhoneConfirm ?? false,
+    pixelPurchaseOnlyOnConfirmed:
+      incoming.pixelPurchaseOnlyOnConfirmed ?? cached?.pixelPurchaseOnlyOnConfirmed ?? false
   };
 }
 
@@ -2179,7 +2241,7 @@ export function createApiApp(): Express {
 
   // 5. Server-side Tracking Events (Meta CAPI + TikTok Events API)
   app.post('/api/integrations/track-event', async (req: Request, res: Response) => {
-    const cfg = await resolveConfigAsync(req.body);
+    const storeId = String(req.body?.storeId || '').trim();
     const {
       eventName = 'Purchase',
       eventId,
@@ -2196,13 +2258,114 @@ export function createApiApp(): Express {
       fbc = '',
       pageUrl = '',
       isTest = false,
+      confirmedByMerchant = false,
       target = 'all'
     } = req.body || {};
 
-    const clientIp =
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.socket.remoteAddress ||
-      '';
+    const ALLOWED_EVENTS = new Set([
+      'PageView',
+      'ViewContent',
+      'InitiateCheckout',
+      'AddToCart',
+      'Lead',
+      'Purchase',
+      'CompletePayment',
+      'SubmitForm'
+    ]);
+    const cleanEventName = String(eventName || '').trim();
+    if (!ALLOWED_EVENTS.has(cleanEventName)) {
+      res.status(400).json({ ok: false, message: 'نوع حدث التتبع غير مدعوم' });
+      return;
+    }
+
+    if (isTest || confirmedByMerchant) {
+      if (!storeId) {
+        res.status(400).json({ ok: false, message: 'معرّف المتجر مطلوب' });
+        return;
+      }
+      const auth = await verifyMerchantAccess(req, storeId);
+      if (!auth.ok) {
+        res.status(auth.status).json({ ok: false, message: auth.message });
+        return;
+      }
+    }
+
+    const cfg = await resolveConfigAsync(req.body);
+
+    let verifiedValue = Math.max(0, Math.round(Number(value) || 0));
+    const cleanOrderNum = String(orderNumber || '').replace(/^#/, '').trim().toUpperCase();
+
+    // Never allow unverified, fake, cancelled, or duplicate Purchase events to reach Meta CAPI / TikTok Events API
+    if (cleanEventName === 'Purchase' && !isTest) {
+      if (!storeId || !cleanOrderNum) {
+        res.json({ ok: true, skipped: true, reason: 'missing_order_reference' });
+        return;
+      }
+
+      const dedupeKey = `${storeId}:${cleanOrderNum}`;
+      const nowMs = Date.now();
+      const prevSentAt = sentCapiPurchaseMap.get(dedupeKey);
+      if (prevSentAt && nowMs - prevSentAt < 24 * 60 * 60 * 1000) {
+        res.json({ ok: true, skipped: true, reason: 'duplicate_purchase_event' });
+        return;
+      }
+
+      const supaCreds = getSupabaseAdminCredentials();
+      if (supaCreds && UUID_RE.test(storeId)) {
+        const { url: supaUrl, headers: authHdrs } = supaCreds;
+        try {
+          let orderRes = await fetchJsonWithTimeout(
+            `${supaUrl}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order_number=eq.${encodeURIComponent(cleanOrderNum)}&select=id,status,total,fraud_flags&limit=1`,
+            { method: 'GET', headers: authHdrs },
+            4000
+          );
+          // Fallback if fraud_flags migration has not been applied yet
+          if (!orderRes.ok) {
+            orderRes = await fetchJsonWithTimeout(
+              `${supaUrl}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order_number=eq.${encodeURIComponent(cleanOrderNum)}&select=id,status,total&limit=1`,
+              { method: 'GET', headers: authHdrs },
+              4000
+            );
+          }
+          const orderRow = orderRes.ok && Array.isArray(orderRes.json) ? orderRes.json[0] : null;
+          if (!orderRow || orderRow.status === 'cancelled') {
+            res.json({ ok: true, skipped: true, reason: 'order_not_verified_or_cancelled' });
+            return;
+          }
+          if (cfg.pixelPurchaseOnlyOnConfirmed && orderRow.status === 'new' && !confirmedByMerchant) {
+            res.json({ ok: true, skipped: true, reason: 'awaiting_merchant_confirmation' });
+            return;
+          }
+          if (
+            Array.isArray(orderRow.fraud_flags) &&
+            orderRow.fraud_flags.length > 0 &&
+            !confirmedByMerchant
+          ) {
+            res.json({ ok: true, skipped: true, reason: 'flagged_suspicious_order' });
+            return;
+          }
+          const dbTotal = Math.round(Number(orderRow.total) || 0);
+          if (dbTotal > 0) {
+            verifiedValue = dbTotal;
+          }
+        } catch {
+          // If DB verification fails temporarily, fall through only when value > 0
+        }
+      }
+
+      if (verifiedValue <= 0) {
+        res.json({ ok: true, skipped: true, reason: 'zero_order_value' });
+        return;
+      }
+      sentCapiPurchaseMap.set(dedupeKey, nowMs);
+      if (sentCapiPurchaseMap.size > 4000) {
+        for (const [k, ts] of sentCapiPurchaseMap.entries()) {
+          if (nowMs - ts > 24 * 60 * 60 * 1000) sentCapiPurchaseMap.delete(k);
+        }
+      }
+    }
+
+    const clientIp = extractClientIp(req);
     const userAgent = req.headers['user-agent'] || '';
     const e164Phone = normalizePhoneE164Digits(customerPhone);
     const nameTokens = String(customerName || '').trim().split(/\s+/).filter(Boolean);
@@ -2225,29 +2388,29 @@ export function createApiApp(): Express {
         ln: lastName ? [sha256(lastName)] : undefined,
         ct: wilayaName ? [sha256(wilayaName)] : undefined,
         country: [sha256('dz')],
-        external_id: e164Phone ? [sha256(e164Phone)] : orderNumber ? [sha256(String(orderNumber))] : undefined
+        external_id: e164Phone ? [sha256(e164Phone)] : cleanOrderNum ? [sha256(cleanOrderNum)] : undefined
       };
       if (String(fbp || '').trim()) userData.fbp = String(fbp).trim();
       if (String(fbc || '').trim()) userData.fbc = String(fbc).trim();
 
-      const resolvedContentId = String(contentId || orderNumber || '').trim();
+      const resolvedContentId = String(contentId || cleanOrderNum || '').trim();
       const metaEventPayload: any = {
         data: [
           {
-            event_name: eventName,
+            event_name: cleanEventName,
             event_time: Math.floor(Date.now() / 1000),
-            event_id: eventId || `${orderNumber || 'evt'}_${Date.now()}`,
+            event_id: eventId || `${cleanOrderNum || 'evt'}_${Date.now()}`,
             action_source: 'website',
             event_source_url: pageUrl || undefined,
             user_data: userData,
             custom_data: {
               currency: 'DZD',
-              value: Number(value) || 0,
+              value: verifiedValue,
               content_type: 'product',
               content_ids: resolvedContentId ? [resolvedContentId] : undefined,
               num_items: Number(numItems) || 1,
               content_name: contentName || undefined,
-              order_id: orderNumber || undefined
+              order_id: cleanOrderNum || undefined
             }
           }
         ]
@@ -2290,14 +2453,19 @@ export function createApiApp(): Express {
       cfg.tiktokPixelId &&
       cfg.tiktokEventsToken
     ) {
-      const ttEvent = eventName === 'Purchase' ? 'CompletePayment' : eventName;
+      const ttEvent =
+        cleanEventName === 'Purchase'
+          ? 'CompletePayment'
+          : cleanEventName === 'Lead'
+          ? 'SubmitForm'
+          : cleanEventName;
       const ttPayload: any = {
         event_source: 'web',
         event_source_id: cfg.tiktokPixelId.trim(),
         data: [
           {
             event: ttEvent,
-            event_id: eventId || `${orderNumber || 'tt'}_${Date.now()}`,
+            event_id: eventId || `${cleanOrderNum || 'tt'}_${Date.now()}`,
             event_time: Math.floor(Date.now() / 1000),
             page: { url: pageUrl || '' },
             user: {
@@ -2307,9 +2475,9 @@ export function createApiApp(): Express {
             },
             properties: {
               currency: 'DZD',
-              value: Number(value) || 0,
+              value: verifiedValue,
               content_name: contentName || undefined,
-              order_id: orderNumber || undefined
+              order_id: cleanOrderNum || undefined
             }
           }
         ]
@@ -2629,13 +2797,51 @@ export function createApiApp(): Express {
     const phoneKey = `${storeId}:${canonicalPhone}`;
     const now = Date.now();
     const dayAgo = now - 24 * 60 * 60 * 1000;
+    const fifteenMinAgo = now - 15 * 60 * 1000;
+    const sinceIso = new Date(dayAgo).toISOString();
 
-    // 1. Check Blacklist
+    const clientIp = extractClientIp(req);
+    const ipHash = clientIp ? hashClientIp(storeId, clientIp) : '';
+    const ipMasked = clientIp ? maskClientIp(clientIp) : '';
+    const ipKey = ipHash ? `${storeId}:${ipHash}` : '';
+
+    const supaCreds = getSupabaseAdminCredentials();
+    const supabaseUrl = supaCreds?.url || '';
+    const supaHeaders: Record<string, string> | null = supaCreds
+      ? { ...supaCreds.headers, 'Content-Type': 'application/json' }
+      : null;
+
+    const persistAttempt = async (blocked: boolean, reason?: string) => {
+      if (!supaHeaders || !supabaseUrl || !UUID_RE.test(storeId) || !ipHash) return;
+      try {
+        await fetchJsonWithTimeout(
+          `${supabaseUrl}/rest/v1/order_submission_attempts`,
+          {
+            method: 'POST',
+            headers: { ...supaHeaders, Prefer: 'return=minimal' },
+            body: JSON.stringify({
+              store_id: storeId,
+              ip_hash: ipHash,
+              ip_masked: ipMasked || null,
+              phone_canonical: canonicalPhone || null,
+              blocked,
+              reason: reason || null
+            })
+          },
+          2000
+        );
+      } catch {
+        // Non-fatal if migration not applied yet
+      }
+    };
+
+    // 1. Check Phone Blacklist
     const blacklisted = Array.isArray(cfg?.blacklistedPhones) ? cfg.blacklistedPhones : [];
     const isBlocked = blacklisted.some(
       entry => normalizeLocalPhone(entry?.phone) === canonicalPhone && canonicalPhone.length >= 9
     );
     if (isBlocked) {
+      await persistAttempt(true, 'blacklisted_phone');
       res.json({
         ok: true,
         allowed: false,
@@ -2645,17 +2851,73 @@ export function createApiApp(): Express {
       return;
     }
 
-    // 2. IP-Based Burst & Daily Rate Limit (blocks rotating fake numbers from the same device/IP)
-    const forwardedFor = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    const clientIp = forwardedFor || String(req.ip || req.socket?.remoteAddress || '').trim();
-    const ipKey = clientIp ? `${storeId}:${clientIp}` : '';
+    // 1b. Check IP Blacklist (Store Config + Persistent Supabase store_blocked_ips)
+    if (ipHash) {
+      const cfgBlockedIps = Array.isArray(cfg?.blacklistedIps) ? cfg.blacklistedIps : [];
+      let isIpBlocked = cfgBlockedIps.some(entry => String(entry?.ipHash || '').trim() === ipHash);
+      if (!isIpBlocked && supaHeaders && supabaseUrl && UUID_RE.test(storeId)) {
+        try {
+          const blkRes = await fetchJsonWithTimeout(
+            `${supabaseUrl}/rest/v1/store_blocked_ips?store_id=eq.${encodeURIComponent(storeId)}&ip_hash=eq.${encodeURIComponent(ipHash)}&select=id&limit=1`,
+            { method: 'GET', headers: supaHeaders },
+            2500
+          );
+          if (blkRes.ok && Array.isArray(blkRes.json) && blkRes.json.length > 0) {
+            isIpBlocked = true;
+          }
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+      if (isIpBlocked) {
+        await persistAttempt(true, 'blacklisted_ip');
+        res.json({
+          ok: true,
+          allowed: false,
+          code: 'ip_blacklisted',
+          message: 'عذراً، تعذر تسجيل الطلب من هذا الجهاز حالياً. يرجى التواصل معنا عبر واتساب للمساعدة.'
+        });
+        return;
+      }
+    }
+
+    // 2. Persistent IP-Based Burst & Daily Rate Limit (survives Vercel serverless cold starts)
     const dailyLimit = Number(cfg?.dailyMaxOrdersPerPhone ?? 2);
-    if (ipKey) {
+    const suspiciousFlags: string[] = [];
+    if (ipKey && ipHash) {
       const ipDailyTs = (recentIpOrdersMap.get(ipKey) || []).filter(ts => ts >= dayAgo);
       recentIpOrdersMap.set(ipKey, ipDailyTs);
-      const fifteenMinAgo = now - 15 * 60 * 1000;
-      const ipBurstCount = ipDailyTs.filter(ts => ts >= fifteenMinAgo).length;
+      let ipBurstCount = ipDailyTs.filter(ts => ts >= fifteenMinAgo).length;
+      let ipDailyCount = ipDailyTs.length;
+      const distinctPhonesSameIp = new Set<string>();
+
+      if (supaHeaders && supabaseUrl && UUID_RE.test(storeId)) {
+        try {
+          const attRes = await fetchJsonWithTimeout(
+            `${supabaseUrl}/rest/v1/order_submission_attempts?store_id=eq.${encodeURIComponent(storeId)}&ip_hash=eq.${encodeURIComponent(ipHash)}&blocked=eq.false&created_at=gte.${encodeURIComponent(sinceIso)}&select=created_at,phone_canonical&limit=50`,
+            { method: 'GET', headers: supaHeaders },
+            2500
+          );
+          if (attRes.ok && Array.isArray(attRes.json)) {
+            const dbDaily = attRes.json.length;
+            const dbBurst = attRes.json.filter((r: any) => {
+              const t = new Date(r?.created_at || 0).getTime();
+              return Number.isFinite(t) && t >= fifteenMinAgo;
+            }).length;
+            ipDailyCount = Math.max(ipDailyCount, dbDaily);
+            ipBurstCount = Math.max(ipBurstCount, dbBurst);
+            for (const r of attRes.json) {
+              const p = normalizeLocalPhone(r?.phone_canonical);
+              if (p) distinctPhonesSameIp.add(p);
+            }
+          }
+        } catch {
+          // Non-fatal fallback to in-memory map
+        }
+      }
+
       if (ipBurstCount >= 3) {
+        await persistAttempt(true, 'ip_burst_limit');
         res.json({
           ok: true,
           allowed: false,
@@ -2665,7 +2927,8 @@ export function createApiApp(): Express {
         return;
       }
       const ipDailyMax = Math.max(5, (dailyLimit > 0 ? dailyLimit : 2) * 3);
-      if (ipDailyTs.length >= ipDailyMax) {
+      if (ipDailyCount >= ipDailyMax) {
+        await persistAttempt(true, 'ip_daily_limit');
         res.json({
           ok: true,
           allowed: false,
@@ -2674,54 +2937,76 @@ export function createApiApp(): Express {
         });
         return;
       }
+
+      // Flag if the exact same IP is rotating multiple different phone numbers within 24h
+      if (canonicalPhone && distinctPhonesSameIp.size >= 1 && !distinctPhonesSameIp.has(canonicalPhone)) {
+        suspiciousFlags.push('same_ip_multiple_phones');
+      }
+      if (distinctPhonesSameIp.size >= 2 && !distinctPhonesSameIp.has(canonicalPhone)) {
+        await persistAttempt(true, 'ip_phone_rotation');
+        res.json({
+          ok: true,
+          allowed: false,
+          code: 'ip_phone_rotation',
+          message: 'تم رصد عدة طلبات بأرقام هاتف مختلفة من نفس الجهاز اليوم. يرجى التواصل معنا عبر واتساب لتأكيد طلبك.'
+        });
+        return;
+      }
     }
 
-    // 3. Check Daily Order Limit per Phone (last 24h)
+    // 3. Check Daily Order Limit per Phone (last 24h) + Repeated Cancelled Spam Guard
     if (dailyLimit > 0 && canonicalPhone.length >= 9) {
       const prevTs = (recentPhoneOrdersMap.get(phoneKey) || []).filter(ts => ts >= dayAgo);
       recentPhoneOrdersMap.set(phoneKey, prevTs);
 
-      let dbRecentCount = 0;
-      const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-      const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-      if (supabaseUrl && serviceRoleKey) {
+      let dbRecentActiveCount = 0;
+      let dbRecentCancelledCount = 0;
+      if (supaHeaders && supabaseUrl && UUID_RE.test(storeId)) {
         try {
           const suffix = canonicalPhone.slice(-8);
-          const sinceIso = new Date(dayAgo).toISOString();
           const qUrl =
             `${supabaseUrl}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}` +
             `&created_at=gte.${encodeURIComponent(sinceIso)}` +
             `&customer_phone=ilike.*${encodeURIComponent(suffix)}*` +
-            `&status=neq.cancelled&select=id,customer_phone`;
+            `&select=id,customer_phone,status`;
           const dbRes = await fetchJsonWithTimeout(
             qUrl,
-            {
-              method: 'GET',
-              headers: {
-                apikey: serviceRoleKey,
-                ...(serviceRoleKey.startsWith('eyJ') ? { Authorization: `Bearer ${serviceRoleKey}` } : {}),
-                Accept: 'application/json'
-              }
-            },
+            { method: 'GET', headers: supaHeaders },
             3500
           );
           if (dbRes.ok && Array.isArray(dbRes.json)) {
-            dbRecentCount = dbRes.json.filter(
+            const matched = dbRes.json.filter(
               (r: any) => normalizeLocalPhone(r?.customer_phone) === canonicalPhone
-            ).length;
+            );
+            dbRecentActiveCount = matched.filter((r: any) => r?.status !== 'cancelled').length;
+            dbRecentCancelledCount = matched.filter((r: any) => r?.status === 'cancelled').length;
           }
         } catch {
           // non-fatal fallback to in-memory map
         }
       }
 
-      const effectiveCount = Math.max(prevTs.length, dbRecentCount);
+      const effectiveCount = Math.max(prevTs.length, dbRecentActiveCount);
       if (effectiveCount >= dailyLimit) {
+        await persistAttempt(true, 'daily_limit');
         res.json({
           ok: true,
           allowed: false,
           code: 'daily_limit',
           message: `تم بلوغ الحد الأقصى للطلبات المسموح بها لهذا الرقم اليوم (${dailyLimit} طلب خلال 24 ساعة). يمكنك متابعة أو تعديل طلبك السابق عبر صفحة التتبع.`
+        });
+        return;
+      }
+
+      // If the merchant already cancelled 2+ fake/unresponsive orders from this phone in the last 24h, block further spam
+      const cancelSpamThreshold = Math.max(2, Number(cfg?.autoFlagReturnsThreshold ?? 2));
+      if (dbRecentCancelledCount >= cancelSpamThreshold) {
+        await persistAttempt(true, 'repeated_cancelled_spam');
+        res.json({
+          ok: true,
+          allowed: false,
+          code: 'repeated_cancelled',
+          message: 'تعذر تسجيل طلب جديد لهذا الرقم حالياً بسبب إلغاء طلبات سابقة اليوم. يرجى التواصل معنا عبر واتساب.'
         });
         return;
       }
@@ -2736,9 +3021,127 @@ export function createApiApp(): Express {
       const ipDailyTs = (recentIpOrdersMap.get(ipKey) || []).filter(ts => ts >= dayAgo);
       ipDailyTs.push(now);
       recentIpOrdersMap.set(ipKey, ipDailyTs);
+      await persistAttempt(false, suspiciousFlags.join(',') || undefined);
     }
 
-    res.json({ ok: true, allowed: true });
+    res.json({
+      ok: true,
+      allowed: true,
+      ipHash: ipHash || undefined,
+      ipMasked: ipMasked || undefined,
+      suspiciousFlags
+    });
+  });
+
+  // 7b. Stamp server-derived IP hash & fraud flags onto a freshly created order (within 5 minutes)
+  app.post('/api/orders/stamp-meta', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const orderNumber = String(req.body?.orderNumber || '').replace(/^#/, '').trim().toUpperCase();
+    const incomingFlags = Array.isArray(req.body?.fraudFlags)
+      ? req.body.fraudFlags.map((f: unknown) => String(f || '').trim()).filter(Boolean).slice(0, 8)
+      : [];
+    if (!storeId || !orderNumber || !UUID_RE.test(storeId)) {
+      res.status(400).json({ ok: false, message: 'بيانات الطلب غير مكتملة' });
+      return;
+    }
+
+    const clientIp = extractClientIp(req);
+    const ipHash = clientIp ? hashClientIp(storeId, clientIp) : '';
+    const ipMasked = clientIp ? maskClientIp(clientIp) : '';
+    const supaCreds = getSupabaseAdminCredentials();
+    if (!supaCreds || !ipHash) {
+      res.json({ ok: true, ipHash, ipMasked });
+      return;
+    }
+
+    const supabaseUrl = supaCreds.url;
+    const supaHeaders: Record<string, string> = {
+      ...supaCreds.headers,
+      'Content-Type': 'application/json'
+    };
+    const fiveMinAgoIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+
+    try {
+      await fetchJsonWithTimeout(
+        `${supabaseUrl}/rest/v1/orders?store_id=eq.${encodeURIComponent(storeId)}&order_number=eq.${encodeURIComponent(orderNumber)}&created_at=gte.${encodeURIComponent(fiveMinAgoIso)}&client_ip_hash=is.null`,
+        {
+          method: 'PATCH',
+          headers: { ...supaHeaders, Prefer: 'return=minimal' },
+          body: JSON.stringify({
+            client_ip_hash: ipHash,
+            client_ip_masked: ipMasked || null,
+            fraud_flags: incomingFlags
+          })
+        },
+        3000
+      );
+    } catch {
+      // Non-fatal if migration hasn't added client_ip_hash column yet
+    }
+
+    res.json({ ok: true, ipHash, ipMasked });
+  });
+
+  // 7c. Merchant One-Click IP Block / Unblock (synced with Supabase store_blocked_ips)
+  app.post('/api/orders/ip-block', async (req: Request, res: Response) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const ipHash = String(req.body?.ipHash || '').trim();
+    const ipMasked = String(req.body?.ipMasked || '').trim().slice(0, 64);
+    const blockedPhone = String(req.body?.blockedPhone || '').trim().slice(0, 32);
+    const reason = String(req.body?.reason || 'حظر جهاز مشبوه / طلبات وهمية').trim().slice(0, 200);
+    const action = req.body?.action === 'unblock' ? 'unblock' : 'block';
+
+    if (!storeId || !ipHash) {
+      res.status(400).json({ ok: false, message: 'معرّف المتجر ومعرّف الجهاز (IP) مطلوبان' });
+      return;
+    }
+
+    const auth = await verifyMerchantAccess(req, storeId);
+    if (!auth.ok) {
+      res.status(auth.status).json({ ok: false, message: auth.message });
+      return;
+    }
+
+    const supaCreds = getSupabaseAdminCredentials();
+    if (supaCreds && UUID_RE.test(storeId)) {
+      const supabaseUrl = supaCreds.url;
+      const supaHeaders: Record<string, string> = {
+        ...supaCreds.headers,
+        'Content-Type': 'application/json'
+      };
+      try {
+        if (action === 'unblock') {
+          await fetchJsonWithTimeout(
+            `${supabaseUrl}/rest/v1/store_blocked_ips?store_id=eq.${encodeURIComponent(storeId)}&ip_hash=eq.${encodeURIComponent(ipHash)}`,
+            { method: 'DELETE', headers: { ...supaHeaders, Prefer: 'return=minimal' } },
+            3500
+          );
+        } else {
+          await fetchJsonWithTimeout(
+            `${supabaseUrl}/rest/v1/store_blocked_ips?on_conflict=store_id,ip_hash`,
+            {
+              method: 'POST',
+              headers: {
+                ...supaHeaders,
+                Prefer: 'resolution=merge-duplicates,return=minimal'
+              },
+              body: JSON.stringify({
+                store_id: storeId,
+                ip_hash: ipHash,
+                ip_masked: ipMasked || 'جهاز محظور',
+                blocked_phone: blockedPhone || null,
+                reason
+              })
+            },
+            3500
+          );
+        }
+      } catch {
+        // Non-fatal if migration hasn't created store_blocked_ips yet (config fallback still blocks it)
+      }
+    }
+
+    res.json({ ok: true, action, ipHash });
   });
 
   // 8. Public Storefront Settings (WhatsApp templates, favicon, public Pixel IDs, payment options & suspension status - non-secret)
@@ -2757,6 +3160,8 @@ export function createApiApp(): Express {
         metaPixelId: '',
         tiktokPixelId: '',
         promoCodesEnabled: true,
+        requirePhoneConfirm: false,
+        pixelPurchaseOnlyOnConfirmed: false,
         chargilyEnabled: false,
         baridimobEnabled: false,
         baridimobRip: '',
@@ -2781,6 +3186,8 @@ export function createApiApp(): Express {
       metaPixelId: cfg?.metaPixelId || '',
       tiktokPixelId: cfg?.tiktokPixelId || '',
       promoCodesEnabled: cfg?.promoCodesEnabled !== false,
+      requirePhoneConfirm: Boolean(cfg?.requirePhoneConfirm),
+      pixelPurchaseOnlyOnConfirmed: Boolean(cfg?.pixelPurchaseOnlyOnConfirmed),
       chargilyEnabled: Boolean(cfg?.chargilyEnabled && (cfg?.chargilyApiKey || '').trim()),
       baridimobEnabled: Boolean(cfg?.baridimobEnabled && (cfg?.baridimobRip || '').trim()),
       baridimobRip: cfg?.baridimobRip || '',

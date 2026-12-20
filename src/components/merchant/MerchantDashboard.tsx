@@ -79,7 +79,8 @@ import {
   sendWhatsAppViaApi,
   buildAutoOrderTextMessage,
   COURIER_PROVIDER_INFO,
-  getStoreOrderConfirmations
+  getStoreOrderConfirmations,
+  sendConfirmedOrderPurchaseCapi
 } from '../../services/integrations';
 import {
   LayoutDashboard,
@@ -775,6 +776,9 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
           statusLabel: ORDER_STAGE_LABELS[updatedOrder.status],
           trackingCode: updatedOrder.trackingCode || trackingCode || ''
         });
+        if (newStatus === 'confirmed' && apiConfig?.pixelPurchaseOnlyOnConfirmed) {
+          void sendConfirmedOrderPurchaseCapi(updatedOrder, apiConfig);
+        }
       }
       showToast(
         newStatus === 'cancelled'
@@ -1454,6 +1458,9 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
         | 'dailyMaxOrdersPerPhone'
         | 'autoFlagReturnsThreshold'
         | 'blacklistedPhones'
+        | 'blacklistedIps'
+        | 'requirePhoneConfirm'
+        | 'pixelPurchaseOnlyOnConfirmed'
       >
     >,
     successMsg = 'تم حفظ إعدادات الحماية من الطلبات الوهمية والمكررة'

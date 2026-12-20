@@ -743,6 +743,9 @@ function mapDbOrder(row: any): Order {
     paymentStatus: row.payment_status || 'unpaid',
     paymentReference: row.payment_reference || undefined,
     paymentReceiptUrl: row.payment_receipt_url || undefined,
+    clientIpHash: row.client_ip_hash || undefined,
+    clientIpMasked: row.client_ip_masked || undefined,
+    fraudFlags: Array.isArray(row.fraud_flags) ? row.fraud_flags : undefined,
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -1798,6 +1801,7 @@ class StorageService {
       }
     }
 
+    let fraudMeta: { ipHash?: string; ipMasked?: string; suspiciousFlags?: string[] } = {};
     if (!params.skipValidation?.phone) {
       try {
         const ctrl = new AbortController();
@@ -1826,6 +1830,13 @@ class StorageService {
                 'عذراً، تعذر تسجيل الطلب لهذا الرقم حالياً. يرجى التواصل مع خدمة الزبائن.'
             };
           }
+          fraudMeta = {
+            ipHash: typeof fraudJson?.ipHash === 'string' ? fraudJson.ipHash : undefined,
+            ipMasked: typeof fraudJson?.ipMasked === 'string' ? fraudJson.ipMasked : undefined,
+            suspiciousFlags: Array.isArray(fraudJson?.suspiciousFlags)
+              ? fraudJson.suspiciousFlags
+              : undefined
+          };
         }
       } catch {
         // Non-fatal if server endpoint unreachable
@@ -1933,10 +1944,24 @@ class StorageService {
             : 'unpaid',
         paymentReference: params.paymentReference,
         paymentReceiptUrl: params.paymentReceiptUrl,
+        clientIpHash: fraudMeta.ipHash,
+        clientIpMasked: fraudMeta.ipMasked,
+        fraudFlags: fraudMeta.suspiciousFlags?.length ? fraudMeta.suspiciousFlags : undefined,
         notes: mergedNotes,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
+
+      // Stamp IP hash & fraud flags onto the newly created order row in the background
+      void fetch('/api/orders/stamp-meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeId: createdOrder.storeId,
+          orderNumber: createdOrder.orderNumber,
+          fraudFlags: fraudMeta.suspiciousFlags || []
+        })
+      }).catch(() => {});
 
       if (params.orderBump && params.orderBump.price > 0 && params.orderBump.title.trim()) {
         const bumpRes = await this.appendOrderAddon({
@@ -3194,6 +3219,9 @@ class StorageService {
       dailyMaxOrdersPerPhone: 2,
       autoFlagReturnsThreshold: 2,
       blacklistedPhones: [],
+      blacklistedIps: [],
+      requirePhoneConfirm: false,
+      pixelPurchaseOnlyOnConfirmed: false,
       promoCodesEnabled: true,
       promoCoupons: [],
       whatsappConfirmTemplate: '',
