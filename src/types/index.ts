@@ -46,6 +46,9 @@ export interface Order {
   customerConfirmedAt?: string;
   customerConfirmChannel?: 'web_link' | 'whatsapp_button';
   customerConfirmUrl?: string;
+  clientIpHash?: string;
+  clientIpMasked?: string;
+  fraudFlags?: string[];
   notes?: string;
   createdAt: string;
   updatedAt: string;
@@ -421,6 +424,14 @@ export interface BlacklistEntry {
   addedAt: string;
 }
 
+export interface BlockedIpEntry {
+  ipHash: string;
+  ipMasked: string;
+  reason?: string;
+  blockedPhone?: string;
+  addedAt: string;
+}
+
 export interface StoreApiConfig {
   storeId: string;
   courierProvider: CourierProvider;
@@ -458,6 +469,9 @@ export interface StoreApiConfig {
   dailyMaxOrdersPerPhone?: number;
   autoFlagReturnsThreshold?: number;
   blacklistedPhones?: BlacklistEntry[];
+  blacklistedIps?: BlockedIpEntry[];
+  requirePhoneConfirm?: boolean;
+  pixelPurchaseOnlyOnConfirmed?: boolean;
   promoCodesEnabled?: boolean;
   promoCoupons?: PromoCoupon[];
   whatsappConfirmTemplate?: string;
