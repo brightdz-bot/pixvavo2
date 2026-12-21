@@ -3198,6 +3198,44 @@ export function createApiApp(): Express {
     });
   });
 
+  // 8b. Public Landing Page View Tracker (silently absorbs missing optional RPC migration without 404s)
+  let trackPageViewRpcMissingUntil = 0;
+  app.post('/api/store/track-view', async (req: Request, res: Response) => {
+    const pageId = String(req.body?.pageId || '').trim();
+    if (!pageId || !UUID_RE.test(pageId)) {
+      res.json({ ok: true, tracked: false });
+      return;
+    }
+    if (Date.now() < trackPageViewRpcMissingUntil) {
+      res.json({ ok: true, tracked: false });
+      return;
+    }
+    const supaCreds = getSupabaseAdminCredentials();
+    if (!supaCreds) {
+      res.json({ ok: true, tracked: false });
+      return;
+    }
+    try {
+      const rpcRes = await fetchJsonWithTimeout(
+        `${supaCreds.url}/rest/v1/rpc/track_page_view`,
+        {
+          method: 'POST',
+          headers: { ...supaCreds.headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_page_id: pageId })
+        },
+        4000
+      );
+      if (rpcRes.status === 404) {
+        trackPageViewRpcMissingUntil = Date.now() + 10 * 60 * 1000;
+        res.json({ ok: true, tracked: false });
+        return;
+      }
+      res.json({ ok: true, tracked: rpcRes.ok });
+    } catch {
+      res.json({ ok: true, tracked: false });
+    }
+  });
+
   // 9. Public Storefront Promo Coupon Validator
   app.post('/api/store/validate-promo', async (req: Request, res: Response) => {
     const storeId = String(req.body?.storeId || '').trim();

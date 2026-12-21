@@ -407,7 +407,7 @@ export const LandingPageView: React.FC<Props> = ({
 
   // Promo Coupon State
   const [promoCodesEnabled, setPromoCodesEnabled] = useState<boolean>(
-    () => storage.getLocalStoreApiConfig(store.id)?.promoCodesEnabled !== false
+    () => storage.getLocalStoreApiConfig(store.id)?.promoCodesEnabled === true
   );
   const [requirePhoneConfirm, setRequirePhoneConfirm] = useState<boolean>(
     () => Boolean(storage.getLocalStoreApiConfig(store.id)?.requirePhoneConfirm)
@@ -466,6 +466,7 @@ export const LandingPageView: React.FC<Props> = ({
   const [openFaqId, setOpenFaqId] = useState<string | null>(null);
   const [showMobileStickyBar, setShowMobileStickyBar] = useState(false);
   const detailImagesSectionRef = useRef<HTMLElement | null>(null);
+  const orderFormContainerRef = useRef<HTMLDivElement | null>(null);
   const [upsellOfferModalData, setUpsellOfferModalData] = useState<{
     orderNumber: string;
     bundleDetails: string;
@@ -643,6 +644,7 @@ export const LandingPageView: React.FC<Props> = ({
     }
     applyBrowserBranding({
       title: `${page.title} | ${store.name}`,
+      appName: store.name,
       iconUrl: localCfg?.faviconUrl || store.logoUrl
     });
     fetch(`/api/store/public-settings?storeId=${encodeURIComponent(store.id)}`)
@@ -687,6 +689,7 @@ export const LandingPageView: React.FC<Props> = ({
         if (data.faviconUrl || store.logoUrl) {
           applyBrowserBranding({
             title: `${page.title} | ${store.name}`,
+            appName: store.name,
             iconUrl: data.faviconUrl || store.logoUrl
           });
         }
@@ -814,33 +817,33 @@ export const LandingPageView: React.FC<Props> = ({
     : 0;
   const grandTotal = discountedProductPrice + shippingCost;
 
-  // Slim Sticky Quick-Order Bar visibility: show ONLY when the bottom detail images section is visible
+  // Slim Mobile Sticky Quick-Order Bar: visible whenever the order form is NOT in viewport
   useEffect(() => {
     if (
       typeof window === 'undefined' ||
       isTrackingMode ||
       Boolean(upsellOfferModalData) ||
-      detailImages.length === 0
+      page.stock <= 0
     ) {
       setShowMobileStickyBar(false);
       return;
     }
-    const detailEl = detailImagesSectionRef.current;
-    if (!detailEl || typeof IntersectionObserver === 'undefined') {
-      setShowMobileStickyBar(false);
+    const formEl = orderFormContainerRef.current;
+    if (!formEl || typeof IntersectionObserver === 'undefined') {
+      setShowMobileStickyBar(true);
       return;
     }
     const observer = new IntersectionObserver(
       entries => {
         const entry = entries[0];
         if (!entry) return;
-        setShowMobileStickyBar(entry.isIntersecting);
+        setShowMobileStickyBar(!entry.isIntersecting);
       },
-      { threshold: 0 }
+      { threshold: 0.08 }
     );
-    observer.observe(detailEl);
+    observer.observe(formEl);
     return () => observer.disconnect();
-  }, [isTrackingMode, upsellOfferModalData, page.id, detailImages.length]);
+  }, [isTrackingMode, upsellOfferModalData, page.id, page.stock]);
 
   const variantSummary = useMemo(() => {
     const vars = page.variants || [];
@@ -2010,14 +2013,14 @@ export const LandingPageView: React.FC<Props> = ({
     const useVerticalEditorialRail = isEditorial && showGalleryThumbnails && hasMediaThumbnails;
     const isVideoActive = Boolean(isPlayingVideo && parsedProductVideo);
     const frameHeightClass = isEditorial
-      ? 'h-[390px] sm:h-[500px]'
+      ? 'h-[290px] sm:h-[500px]'
       : isVisualStory
-      ? 'h-[320px] sm:h-[460px] lg:h-[520px]'
-      : 'h-[360px] sm:h-[440px]';
+      ? 'h-[270px] sm:h-[460px] lg:h-[520px]'
+      : 'h-[280px] sm:h-[440px]';
     const frameRadiusClass = isEditorial ? 'rounded-sm border shadow-md' : 'rounded-2xl border-4 shadow-xl';
 
     return (
-      <div className={useVerticalEditorialRail ? 'flex flex-col sm:flex-row gap-3 items-stretch' : 'space-y-4'}>
+      <div className={useVerticalEditorialRail ? 'flex flex-col sm:flex-row gap-2.5 sm:gap-3 items-stretch' : 'space-y-3 sm:space-y-4'}>
         {useVerticalEditorialRail && (
           <div className="flex sm:flex-col items-center justify-center sm:justify-start gap-2 order-2 sm:order-1 sm:w-20 shrink-0 overflow-x-auto sm:overflow-visible">
             {allGallery.map((imgUrl, idx) => {
@@ -2027,7 +2030,7 @@ export const LandingPageView: React.FC<Props> = ({
                   key={`ed-thumb-${idx}`}
                   type="button"
                   onClick={() => selectGalleryIndex(idx)}
-                  className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-sm overflow-hidden focus:outline-none cursor-pointer shrink-0 border transition-all"
+                  className="relative w-14 h-14 sm:w-20 sm:h-20 rounded-sm overflow-hidden focus:outline-none cursor-pointer shrink-0 border transition-all"
                   style={{
                     backgroundColor: theme.surfaceColor,
                     borderColor: isSelected ? theme.primaryColor : theme.borderColor
@@ -2219,7 +2222,7 @@ export const LandingPageView: React.FC<Props> = ({
                         <span className="text-xs">{tr.productImage}</span>
                       </div>
                     }
-                    className="w-full h-full object-cover pointer-events-none"
+                    className="w-full h-full object-contain pointer-events-none"
                   />
                 </div>
               ) : (
@@ -2850,10 +2853,10 @@ export const LandingPageView: React.FC<Props> = ({
             key="hero-title"
             className={`${
               variant === 'visual_story'
-                ? 'text-3xl sm:text-5xl font-black leading-[1.15] tracking-tight'
+                ? 'text-2xl sm:text-5xl font-black leading-[1.2] sm:leading-[1.15] tracking-tight'
                 : isEditorial
-                ? 'text-3xl sm:text-4xl font-extrabold leading-tight'
-                : 'text-2xl sm:text-3xl font-extrabold leading-tight'
+                ? 'text-xl sm:text-4xl font-extrabold leading-snug sm:leading-tight'
+                : 'text-xl sm:text-3xl font-extrabold leading-snug sm:leading-tight'
             } text-balance ${textAlignClass(heroTitleAlign)}`}
           >
             {page.title}{' '}
@@ -3203,13 +3206,13 @@ export const LandingPageView: React.FC<Props> = ({
             borderColor: theme.borderColor
           }}
         >
-          <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
               {onBackToCatalog && (
                 <button
                   type="button"
                   onClick={onBackToCatalog}
-                  className="p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-all duration-150 hover:opacity-80 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
+                  className="p-1.5 sm:p-2 rounded-lg border text-xs font-bold flex items-center gap-1 shrink-0 transition-all duration-150 hover:opacity-80 hover:-translate-y-0.5 active:scale-95 cursor-pointer whitespace-nowrap"
                   style={{ borderColor: theme.borderColor, color: theme.textColor }}
                   title={tr.backToStore}
                 >
@@ -3218,7 +3221,7 @@ export const LandingPageView: React.FC<Props> = ({
                 </button>
               )}
               <div
-                className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-white font-black text-sm shrink-0 shadow-sm"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center text-white font-black text-xs sm:text-sm shrink-0 shadow-sm"
                 style={{ backgroundColor: theme.primaryColor }}
               >
                 {store.logoUrl ? (
@@ -3236,22 +3239,22 @@ export const LandingPageView: React.FC<Props> = ({
                   store.name.slice(0, 1)
                 )}
               </div>
-              <div className="flex flex-col truncate">
-                <span className="font-black text-lg sm:text-xl tracking-tight leading-none truncate">
+              <div className="flex flex-col min-w-0">
+                <span className="font-black text-sm sm:text-xl tracking-tight leading-tight truncate">
                   {store.name}
                 </span>
-                <span className={`text-[11px] font-semibold truncate ${mutedTextClass}`}>
+                <span className={`hidden sm:block text-[11px] font-semibold truncate ${mutedTextClass}`}>
                   {store.description ? store.description.slice(0, 42) : tr.storeTaglineDefault}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {frenchSwitchEnabled && (
                 <div
                   role="group"
                   aria-label="Language"
-                  className={`inline-flex items-center p-0.5 border text-[11px] font-bold shrink-0 ${
+                  className={`inline-flex items-center p-0.5 border text-[10px] sm:text-[11px] font-bold shrink-0 ${
                     isEditorial ? 'rounded-full' : 'rounded-lg'
                   }`}
                   style={{
@@ -3262,7 +3265,7 @@ export const LandingPageView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => handleChangeLocale('ar')}
-                    className={`px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-1.5 sm:px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
                       isEditorial ? 'rounded-full' : 'rounded-md'
                     }`}
                     style={{
@@ -3275,7 +3278,7 @@ export const LandingPageView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => handleChangeLocale('fr')}
-                    className={`px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-1.5 sm:px-2 py-1 transition-colors cursor-pointer whitespace-nowrap ${
                       isEditorial ? 'rounded-full' : 'rounded-md'
                     }`}
                     style={{
@@ -3291,7 +3294,7 @@ export const LandingPageView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => scrollToElement('track-search-section')}
-                  className={`px-3 py-2 font-bold text-xs transition-all duration-150 flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.96] ${
+                  className={`p-1.5 sm:px-3 sm:py-2 font-bold text-xs transition-all duration-150 flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer hover:shadow-sm hover:-translate-y-0.5 active:scale-[0.96] ${
                     isEditorial ? 'rounded-full' : 'rounded-lg'
                   }`}
                   style={{
@@ -3299,6 +3302,7 @@ export const LandingPageView: React.FC<Props> = ({
                     borderColor: theme.borderColor,
                     color: theme.textColor
                   }}
+                  title={tr.trackOrder}
                 >
                   <Search className="w-3.5 h-3.5" style={{ color: theme.primaryColor }} />
                   <span className="hidden sm:inline">{tr.trackOrder}</span>
@@ -3308,7 +3312,7 @@ export const LandingPageView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleHeaderOrderClick}
-                  className={`text-white px-4 py-2 font-bold text-xs sm:text-sm transition-all duration-150 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.96] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`text-white px-2.5 sm:px-4 py-1.5 sm:py-2 font-bold text-[11px] sm:text-sm transition-all duration-150 shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-[0.96] flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isEditorial ? 'rounded-full' : 'rounded-lg'
                   }`}
                   style={{ backgroundColor: theme.primaryColor }}
@@ -3337,18 +3341,18 @@ export const LandingPageView: React.FC<Props> = ({
       {!isDirectSplit && !isVisualStory && (
         <section
           id="offers-section"
-          className={`relative overflow-hidden ${isEditorial ? 'pt-8 pb-16' : 'pt-6 pb-12'}`}
+          className={`relative overflow-hidden ${isEditorial ? 'pt-3 pb-10 sm:pt-8 sm:pb-16' : 'pt-3 pb-10 sm:pt-6 sm:pb-12'}`}
           style={{ order: getBandOrderIndex('hero') }}
         >
           <div className="max-w-6xl mx-auto px-4">
-            <div className={isEditorial ? 'grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start' : 'grid grid-cols-1 lg:grid-cols-2 gap-8 items-start'}>
+            <div className={isEditorial ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-10 lg:gap-14 items-start' : 'grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-8 items-start'}>
               {/* Media Showcase */}
               <div className={isEditorial ? 'lg:col-span-7' : ''}>
                 {renderMediaGallery()}
               </div>
 
               {/* Product Details & Interactive Bundle Cards (custom vertical order + text alignment) */}
-              <div className={isEditorial ? 'lg:col-span-5 space-y-5 lg:sticky lg:top-24' : 'space-y-4'}>
+              <div className={isEditorial ? 'lg:col-span-5 space-y-3.5 sm:space-y-5 lg:sticky lg:top-24' : 'space-y-3.5 sm:space-y-4'}>
                 {heroBlockOrder.map(blockKey => renderHeroBlock(blockKey, 'standard'))}
               </div>
             </div>
@@ -3429,7 +3433,7 @@ export const LandingPageView: React.FC<Props> = ({
               )}
 
               {isEditorial && !isTrackingMode && (
-                <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-6">
+                <div className="order-2 lg:order-1 lg:col-span-5 lg:sticky lg:top-24 space-y-6">
                   <div
                     className="p-6 rounded-sm border space-y-4"
                     style={{ backgroundColor: theme.bgColor, borderColor: theme.borderColor }}
@@ -3455,40 +3459,6 @@ export const LandingPageView: React.FC<Props> = ({
                     </div>
                     {renderGuaranteesRow(false)}
                   </div>
-
-                  {showOrderTracker && (
-                    <div
-                      id="track-search-section"
-                      className="rounded-sm p-5 border space-y-3"
-                      style={{ backgroundColor: theme.bgColor, borderColor: theme.borderColor }}
-                    >
-                      <div className="flex items-center gap-2 font-bold text-xs">
-                        <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                        <span>{tr.havePreviousOrder}</span>
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={searchInput}
-                          onChange={e => setSearchInput(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && handleSearchOrder()}
-                          placeholder="DZ-9821A4B2"
-                          dir="ltr"
-                          className={`w-full p-2.5 rounded-sm border text-xs text-center font-bold font-mono focus:outline-none ${subtleInputBg}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleSearchOrder}
-                          disabled={isSearchingOrder}
-                          className="text-white px-4 py-2.5 rounded-sm font-bold text-xs shrink-0 cursor-pointer disabled:opacity-60"
-                          style={{ backgroundColor: theme.primaryColor }}
-                        >
-                          {isSearchingOrder ? '...' : tr.trackBtn}
-                        </button>
-                      </div>
-                      {searchError && <p className="text-xs font-bold text-rose-600">{searchError}</p>}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -3511,40 +3481,6 @@ export const LandingPageView: React.FC<Props> = ({
                   )}
 
                   {renderOffersList()}
-
-                  {showOrderTracker && (
-                    <div
-                      id="track-search-section"
-                      className="rounded-2xl p-5 border space-y-3"
-                      style={{ backgroundColor: theme.bgColor, borderColor: theme.borderColor }}
-                    >
-                      <div className="flex items-center gap-2 font-bold text-xs">
-                        <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                        <span>{tr.trackPreviousOrder}</span>
-                      </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={searchInput}
-                          onChange={e => setSearchInput(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && handleSearchOrder()}
-                          placeholder="DZ-9821A4B2"
-                          dir="ltr"
-                          className={`w-full p-2.5 rounded-xl border text-xs text-center font-bold font-mono focus:outline-none ${subtleInputBg}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={handleSearchOrder}
-                          disabled={isSearchingOrder}
-                          className="text-white px-4 py-2.5 rounded-xl font-bold text-xs shrink-0 cursor-pointer disabled:opacity-60"
-                          style={{ backgroundColor: theme.primaryColor }}
-                        >
-                          {isSearchingOrder ? '...' : tr.searchBtn}
-                        </button>
-                      </div>
-                      {searchError && <p className="text-xs font-bold text-rose-600">{searchError}</p>}
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -3553,7 +3489,9 @@ export const LandingPageView: React.FC<Props> = ({
                 className={
                   isDirectSplit
                     ? 'lg:col-span-6 space-y-5'
-                    : (isEditorial || isVisualStory) && !isTrackingMode
+                    : isEditorial && !isTrackingMode
+                    ? 'order-1 lg:order-2 lg:col-span-7'
+                    : isVisualStory && !isTrackingMode
                     ? 'lg:col-span-7'
                     : ''
                 }
@@ -3563,53 +3501,12 @@ export const LandingPageView: React.FC<Props> = ({
                     {/* Direct Split places Offers right above the inline Checkout Form */}
                     {isDirectSplit && renderOffersList()}
 
-                    {/* Inline Order Search Box (Classic & Direct Split) */}
-                    {showOrderTracker && !isEditorial && !isVisualStory && (
-                      <div
-                        id="track-search-section"
-                        className="rounded-2xl p-6 border shadow-sm text-center space-y-4"
-                        style={{
-                          backgroundColor: theme.softTintColor,
-                          borderColor: theme.borderColor
-                        }}
-                      >
-                        <div className="flex items-center justify-center gap-2 font-bold text-sm">
-                          <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
-                          <span>{tr.havePreviousOrder}</span>
-                        </div>
-                        <div className="flex gap-2 max-w-md mx-auto">
-                          <input
-                            type="text"
-                            value={searchInput}
-                            onChange={e => setSearchInput(e.target.value)}
-                            onKeyDown={e => e.key === 'Enter' && handleSearchOrder()}
-                            placeholder={tr.searchPlaceholder}
-                            dir="ltr"
-                            className={`w-full p-3 rounded-xl border text-sm text-center font-bold font-mono focus:outline-none transition-shadow ${subtleInputBg}`}
-                          />
-                          <button
-                            type="button"
-                            onClick={handleSearchOrder}
-                            disabled={isSearchingOrder}
-                            className="text-white px-5 py-3 rounded-xl font-bold text-sm shrink-0 transition-all active:scale-[0.96] cursor-pointer disabled:opacity-60"
-                            style={{ backgroundColor: theme.primaryColor }}
-                          >
-                            {isSearchingOrder ? tr.searchingBtn : tr.searchBtn}
-                          </button>
-                        </div>
-                        {searchError && (
-                          <p className="text-xs font-bold text-rose-600 sf-fade-in">
-                            {searchError}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
                     {/* Checkout Form Container */}
                     {showOrderForm && (
                       <div
                         id="form-container"
-                        className={`p-6 sm:p-8 border-2 shadow-xl ${
+                        ref={orderFormContainerRef}
+                        className={`p-5 sm:p-8 border-2 shadow-xl ${
                           isEditorial ? 'rounded-sm border shadow-md' : 'rounded-3xl'
                         }`}
                         style={{
@@ -3617,7 +3514,7 @@ export const LandingPageView: React.FC<Props> = ({
                           borderColor: isDirectSplit ? theme.primaryColor : theme.borderColor
                         }}
                       >
-                        <div className={`mb-8 space-y-2 ${textAlignClass(orderFormHeaderAlign)}`}>
+                        <div className={`mb-6 sm:mb-8 space-y-2 ${textAlignClass(orderFormHeaderAlign)}`}>
                           <span
                             className={`inline-block px-3 py-1 font-extrabold text-xs ${
                               isEditorial ? 'rounded-sm' : 'rounded-full'
@@ -3629,7 +3526,7 @@ export const LandingPageView: React.FC<Props> = ({
                           >
                             {tr.codBadge}
                           </span>
-                  <h2 className="text-2xl sm:text-3xl font-black">{tr.orderFormTitle}</h2>
+                  <h2 className="text-xl sm:text-3xl font-black">{tr.orderFormTitle}</h2>
                   <p className={`text-xs sm:text-sm ${mutedTextClass}`}>
                     {tr.orderFormSubtitle}
                   </p>
@@ -3678,22 +3575,24 @@ export const LandingPageView: React.FC<Props> = ({
                     />
                   </div>
 
-                  {/* Synced Offer Dropdown */}
-                  <div>
-                    <label className="block text-xs font-bold mb-2">{tr.selectedOfferLabel}</label>
-                    <select
-                      value={selectedOffer?.id || ''}
-                      onChange={e => setSelectedOfferId(e.target.value)}
-                      className={`w-full p-3.5 rounded-xl border-2 font-bold text-sm focus:outline-none ${subtleInputBg}`}
-                      style={{ borderColor: theme.borderColor }}
-                    >
-                      {offers.map(o => (
-                        <option key={o.id} value={o.id}>
-                          {o.title} - {formatDZD(o.price)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {/* Synced Offer Dropdown (only shown when multiple offers exist) */}
+                  {offers.length > 1 && (
+                    <div>
+                      <label className="block text-xs font-bold mb-2">{tr.selectedOfferLabel}</label>
+                      <select
+                        value={selectedOffer?.id || ''}
+                        onChange={e => setSelectedOfferId(e.target.value)}
+                        className={`w-full p-3.5 rounded-xl border-2 font-bold text-sm focus:outline-none ${subtleInputBg}`}
+                        style={{ borderColor: theme.borderColor }}
+                      >
+                        {offers.map(o => (
+                          <option key={o.id} value={o.id}>
+                            {o.title} - {formatDZD(o.price)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   {/* Product Variants Selector (Colors / Sizes with Swatch & Image Linking) */}
                   {renderVariantSelectors(false)}
@@ -4177,6 +4076,54 @@ export const LandingPageView: React.FC<Props> = ({
                   </div>
                 </div>
               )}
+
+                    {/* Order Tracking Box (placed cleanly below the checkout form to avoid pre-checkout friction) */}
+                    {showOrderTracker && (
+                      <div
+                        id="track-search-section"
+                        className={`p-5 sm:p-6 border shadow-sm text-center space-y-3.5 ${
+                          isEditorial ? 'rounded-sm' : 'rounded-2xl'
+                        }`}
+                        style={{
+                          backgroundColor: theme.softTintColor,
+                          borderColor: theme.borderColor
+                        }}
+                      >
+                        <div className="flex items-center justify-center gap-2 font-bold text-xs sm:text-sm">
+                          <Search className="w-4 h-4" style={{ color: theme.primaryColor }} />
+                          <span>{tr.havePreviousOrder}</span>
+                        </div>
+                        <div className="flex gap-2 max-w-md mx-auto">
+                          <input
+                            type="text"
+                            value={searchInput}
+                            onChange={e => setSearchInput(e.target.value)}
+                            onKeyDown={e => e.key === 'Enter' && handleSearchOrder()}
+                            placeholder={tr.searchPlaceholder}
+                            dir="ltr"
+                            className={`w-full p-2.5 sm:p-3 border text-xs sm:text-sm text-center font-bold font-mono focus:outline-none transition-shadow ${
+                              isEditorial ? 'rounded-sm' : 'rounded-xl'
+                            } ${subtleInputBg}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSearchOrder}
+                            disabled={isSearchingOrder}
+                            className={`text-white px-4 sm:px-5 py-2.5 sm:py-3 font-bold text-xs sm:text-sm shrink-0 transition-all active:scale-[0.96] cursor-pointer disabled:opacity-60 ${
+                              isEditorial ? 'rounded-sm' : 'rounded-xl'
+                            }`}
+                            style={{ backgroundColor: theme.primaryColor }}
+                          >
+                            {isSearchingOrder ? tr.searchingBtn : tr.searchBtn}
+                          </button>
+                        </div>
+                        {searchError && (
+                          <p className="text-xs font-bold text-rose-600 sf-fade-in">
+                            {searchError}
+                          </p>
+                        )}
+                      </div>
+                    )}
             </div>
           ) : (
             /* Order Tracking Container */
@@ -4609,7 +4556,7 @@ export const LandingPageView: React.FC<Props> = ({
       {showFooter && (
         <footer
           className={`py-8 border-t space-y-3 ${textAlignClass(footerAlign)} ${
-            showMobileStickyBar && showStickyBar ? 'pb-24' : ''
+            showMobileStickyBar && showStickyBar ? 'pb-24 lg:pb-8' : ''
           }`}
           style={{
             backgroundColor: theme.primaryHoverColor,
@@ -4631,7 +4578,6 @@ export const LandingPageView: React.FC<Props> = ({
         !socialProofDismissed &&
         socialProofEntries.length > 0 &&
         !isTrackingMode &&
-        !(showStickyBar && showMobileStickyBar && showDetailImages) &&
         !lightboxOpen &&
         !successModalData &&
         !upsellOfferModalData &&
@@ -4644,7 +4590,9 @@ export const LandingPageView: React.FC<Props> = ({
             <div
               role="status"
               aria-live="polite"
-              className={`fixed bottom-4 ${isLtr ? 'left-4' : 'right-4'} z-40 max-w-[300px] sm:max-w-xs rounded-2xl border shadow-xl p-3 flex items-center gap-3 backdrop-blur-md sf-slide-up`}
+              className={`fixed ${
+                showStickyBar && showMobileStickyBar ? 'bottom-20 lg:bottom-4' : 'bottom-4'
+              } ${isLtr ? 'left-4' : 'right-4'} z-40 max-w-[300px] sm:max-w-xs rounded-2xl border shadow-xl p-3 flex items-center gap-3 backdrop-blur-md sf-slide-up`}
               style={{
                 backgroundColor: theme.isDark
                   ? 'rgba(15, 23, 42, 0.94)'
@@ -4689,16 +4637,15 @@ export const LandingPageView: React.FC<Props> = ({
           );
         })()}
 
-      {/* Slim Sticky Quick-Order Bar (Visible only while the bottom detail images section is in view) */}
+      {/* Slim Mobile Sticky Quick-Order Bar (Visible on mobile/tablet whenever the order form is out of viewport) */}
       {showStickyBar &&
         showMobileStickyBar &&
-        showDetailImages &&
         !isTrackingMode &&
         !upsellOfferModalData &&
         page.stock > 0 && (
           <div
             key="mobile-sticky-cta"
-            className="fixed bottom-0 inset-x-0 z-40 border-t px-4 py-2.5 backdrop-blur-md shadow-[0_-6px_24px_rgba(15,23,42,0.12)] sf-slide-up"
+            className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t px-4 py-2.5 backdrop-blur-md shadow-[0_-6px_24px_rgba(15,23,42,0.14)] sf-slide-up"
             style={{
               backgroundColor: theme.isDark
                 ? 'rgba(15, 23, 42, 0.96)'
@@ -4709,19 +4656,28 @@ export const LandingPageView: React.FC<Props> = ({
             <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
               <div className="min-w-0 leading-tight">
                 <div className={`text-[10px] font-bold truncate ${mutedTextClass}`}>
-                  {selectedOffer?.title || page.title}
+                  {tr.codBadge}
                 </div>
-                <div
-                  className="text-base font-black tabular-nums"
-                  style={{ color: theme.primaryColor }}
-                >
-                  {formatDZD(discountedProductPrice)}
+                <div className="flex items-baseline gap-2 tabular-nums">
+                  <span
+                    className="text-base font-black"
+                    style={{ color: theme.primaryColor }}
+                  >
+                    {formatDZD(discountedProductPrice)}
+                  </span>
+                  {selectedOffer?.comparePrice && selectedOffer.comparePrice > discountedProductPrice && (
+                    <span className={`text-xs line-through opacity-60 ${mutedTextClass}`}>
+                      {formatDZD(selectedOffer.comparePrice)}
+                    </span>
+                  )}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => scrollToElement('form-container')}
-                className="px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.97] transition-transform whitespace-nowrap"
+                className={`px-5 py-2.5 text-white font-black text-xs sm:text-sm shadow-md flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.97] transition-transform whitespace-nowrap ${
+                  isEditorial ? 'rounded-full' : 'rounded-xl'
+                }`}
                 style={{ backgroundColor: theme.primaryColor }}
               >
                 <ShoppingCart className="w-3.5 h-3.5" />

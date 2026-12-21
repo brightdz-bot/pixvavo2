@@ -4128,8 +4128,13 @@ class StorageService {
   // ---- A/B test + page views ------------------------------------------------
   async trackLandingPageView(pageId: string): Promise<void> {
     try {
-      if (this.useSupabase() && supabase && isUuid(pageId)) {
-        await supabase.rpc('track_page_view', { p_page_id: pageId });
+      if (this.useSupabase() && isUuid(pageId) && typeof fetch !== 'undefined') {
+        await fetch('/api/store/track-view', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pageId }),
+          keepalive: true
+        }).catch(() => {});
         return;
       }
       const key = 'dokani_page_views';

@@ -36,6 +36,7 @@ export function encodeCanvasOptimized(
 
 export function applyBrowserBranding(opts: {
   title?: string;
+  appName?: string;
   iconUrl?: string;
   themeColor?: string;
 }): void {
@@ -48,7 +49,12 @@ export function applyBrowserBranding(opts: {
       'meta[name="apple-mobile-web-app-title"]'
     ) as HTMLMetaElement | null;
     if (appleTitle) {
-      appleTitle.content = cleanTitle.slice(0, 12);
+      const explicitApp = opts.appName?.trim();
+      const suffixStore = cleanTitle.includes('|')
+        ? cleanTitle.split('|').pop()?.trim()
+        : '';
+      const resolvedAppName = explicitApp || suffixStore || cleanTitle;
+      appleTitle.content = resolvedAppName.slice(0, 24);
     }
   }
 

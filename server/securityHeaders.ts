@@ -42,7 +42,7 @@ export function buildContentSecurityPolicy(options: {
     "font-src 'self' https://fonts.gstatic.com data:",
     "img-src 'self' data: blob: https:",
     "media-src 'self' data: blob: https:",
-    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://connect.facebook.net https://www.facebook.com https://graph.facebook.com https://analytics.tiktok.com https://business-api.tiktok.com https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com" +
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://connect.facebook.net https://*.facebook.net https://www.facebook.com https://*.facebook.com https://graph.facebook.com https://*.run.app https://*.on.aws https://analytics.tiktok.com https://business-api.tiktok.com https://script.google.com https://script.googleusercontent.com https://fonts.googleapis.com https://fonts.gstatic.com" +
       (isProd ? '' : ' ws://localhost:* ws://127.0.0.1:*'),
     "frame-src 'self' https://pay.chargily.net https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com https://www.tiktok.com",
     "worker-src 'self' blob:",
