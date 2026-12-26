@@ -293,8 +293,23 @@ export const SaasLandingPage: React.FC<Props> = ({
         </div>
       </section>
 
-      <footer className="py-8 border-t border-slate-900 text-center text-xs text-slate-500">
+      <footer className="py-8 border-t border-slate-900 text-center text-xs text-slate-500 space-y-2">
         <p>© {new Date().getFullYear()} Bright DZ — منصة إنشاء المتاجر الإلكترونية وصفحات الهبوط في الجزائر</p>
+        <p>
+          <a
+            href="/privacy"
+            onClick={e => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              window.history.pushState({}, '', '/privacy');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="text-slate-400 hover:text-emerald-400 underline underline-offset-4 transition-colors"
+          >
+            سياسة الخصوصية وحماية البيانات
+          </a>
+        </p>
       </footer>
     </div>
   );

@@ -4569,6 +4569,26 @@ export const LandingPageView: React.FC<Props> = ({
             <p className="text-xs opacity-75">
               {tr.rightsReserved(new Date().getFullYear(), store.name)}
             </p>
+            <div className="pt-1">
+              <a
+                href={
+                  store.subdomain && store.subdomain !== 'bright-dz'
+                    ? `/privacy?store=${encodeURIComponent(store.subdomain)}`
+                    : '/privacy'
+                }
+                onClick={e => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  const href = e.currentTarget.getAttribute('href') || '/privacy';
+                  window.history.pushState({}, '', href);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="text-xs opacity-85 hover:opacity-100 underline underline-offset-4 transition-opacity"
+              >
+                {locale === 'fr' ? 'Politique de confidentialité' : 'سياسة الخصوصية'}
+              </a>
+            </div>
           </div>
         </footer>
       )}

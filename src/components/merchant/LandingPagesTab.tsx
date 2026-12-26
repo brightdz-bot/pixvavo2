@@ -39,6 +39,8 @@ import {
   loadFonts
 } from '../../data/fonts';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import { MathPriceInput } from '../common/MathPriceInput';
+import { evaluateMathExpression } from '../../utils/mathExpression';
 import { LandingTemplatePickerModal } from './LandingTemplatePickerModal';
 import { LandingSectionVisibilityPanel } from './LandingSectionVisibilityPanel';
 import type { ImageAspectPresetId } from '../common/ImageRepositionModal';
@@ -337,16 +339,21 @@ export const LandingPagesTab: React.FC<Props> = ({
     const updatedOffers: LandingPageOffer[] = [];
     for (const offer of lp.offers) {
       const draft = quickPriceDrafts[offer.id];
-      const nextPrice = Number(draft?.price);
+      const priceEval = evaluateMathExpression(draft?.price ?? '');
+      const nextPrice = priceEval.ok ? priceEval.value : Number(draft?.price);
       if (!Number.isFinite(nextPrice) || nextPrice <= 0) {
-        setQuickPriceError(`يرجى إدخال سعر صحيح أكبر من 0 للباقة "${offer.title}".`);
+        setQuickPriceError(`يرجى إدخال سعر أو عملية حسابية صحيحة أكبر من 0 للباقة "${offer.title}".`);
         return;
       }
       const rawCompare = (draft?.comparePrice || '').trim();
-      const nextCompare = rawCompare ? Number(rawCompare) : undefined;
-      if (rawCompare && (!Number.isFinite(nextCompare) || (nextCompare ?? 0) <= 0)) {
-        setQuickPriceError(`سعر الشطب غير صحيح للباقة "${offer.title}".`);
-        return;
+      let nextCompare: number | undefined;
+      if (rawCompare) {
+        const cmpEval = evaluateMathExpression(rawCompare);
+        nextCompare = cmpEval.ok ? cmpEval.value : Number(rawCompare);
+        if (!Number.isFinite(nextCompare) || nextCompare <= 0) {
+          setQuickPriceError(`سعر الشطب غير صحيح للباقة "${offer.title}".`);
+          return;
+        }
       }
       updatedOffers.push({
         ...offer,
@@ -1895,11 +1902,24 @@ export const LandingPagesTab: React.FC<Props> = ({
 
             {/* 3. Interactive Offers / Bundles */}
             <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-emerald-600" />
-                  <span>عروض الباقات التفاعلية (قطعة / قطعتين / 4 قطع...)</span>
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-emerald-600" />
+                    <span>عروض الباقات التفاعلية (قطعة / قطعتين / 4 قطع...)</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    يمكنك كتابة أي عملية حسابية مباشرة في خانات السعر مثل{' '}
+                    <span dir="ltr" className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                      1900*2
+                    </span>{' '}
+                    أو{' '}
+                    <span dir="ltr" className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                      (1900*3)-15%
+                    </span>{' '}
+                    وسيحسبها تلقائياً.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={handleAddOffer}
@@ -1975,12 +1995,12 @@ export const LandingPagesTab: React.FC<Props> = ({
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">سعر البيع (دج)</label>
-                        <input
-                          type="number"
-                          min="0"
+                        <MathPriceInput
+                          min={0}
                           required
                           value={offer.price}
-                          onChange={e => handleOfferChange(idx, 'price', Math.max(0, Number(e.target.value) || 0))}
+                          onValueChange={val => handleOfferChange(idx, 'price', Math.max(0, val ?? 0))}
+                          placeholder="مثال: 1900*2"
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-mono font-bold"
                         />
                       </div>
@@ -1988,30 +2008,22 @@ export const LandingPagesTab: React.FC<Props> = ({
                         <label className="block text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mb-0.5">
                           سعر التكلفة للباقة (دج)
                         </label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={offer.costPrice ?? ''}
-                          onChange={e =>
-                            handleOfferChange(
-                              idx,
-                              'costPrice',
-                              e.target.value === '' ? undefined : Math.max(0, Number(e.target.value) || 0)
-                            )
-                          }
-                          placeholder="لحساب الربح الصافي"
+                        <MathPriceInput
+                          min={0}
+                          allowEmpty
+                          value={offer.costPrice}
+                          onValueChange={val => handleOfferChange(idx, 'costPrice', val)}
+                          placeholder="مثال: 950*2"
                           className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/30 text-xs font-mono font-bold"
                         />
                       </div>
                       <div>
                         <label className="block text-[11px] font-semibold text-slate-500 mb-0.5">قبل التخفيض</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={offer.comparePrice || ''}
-                          onChange={e =>
-                            handleOfferChange(idx, 'comparePrice', e.target.value ? Number(e.target.value) : undefined)
-                          }
+                        <MathPriceInput
+                          min={0}
+                          allowEmpty
+                          value={offer.comparePrice}
+                          onValueChange={val => handleOfferChange(idx, 'comparePrice', val)}
                           placeholder="اختياري"
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-mono"
                         />
@@ -2582,16 +2594,15 @@ export const LandingPagesTab: React.FC<Props> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold mb-1">السعر المخفّض (دج) *</label>
-                      <input
-                        type="number"
-                        min="0"
+                      <MathPriceInput
+                        min={0}
                         value={editingPage.orderBump.price}
-                        onChange={e =>
+                        onValueChange={val =>
                           setEditingPage({
                             ...editingPage,
                             orderBump: {
                               ...editingPage.orderBump!,
-                              price: Math.max(0, Number(e.target.value) || 0)
+                              price: Math.max(0, val ?? 0)
                             }
                           })
                         }
@@ -2600,16 +2611,16 @@ export const LandingPagesTab: React.FC<Props> = ({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold mb-1">السعر الأصلي (اختياري)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={editingPage.orderBump.comparePrice || ''}
-                        onChange={e =>
+                      <MathPriceInput
+                        min={0}
+                        allowEmpty
+                        value={editingPage.orderBump.comparePrice}
+                        onValueChange={val =>
                           setEditingPage({
                             ...editingPage,
                             orderBump: {
                               ...editingPage.orderBump!,
-                              comparePrice: e.target.value ? Number(e.target.value) : undefined
+                              comparePrice: val
                             }
                           })
                         }
@@ -2832,16 +2843,15 @@ export const LandingPagesTab: React.FC<Props> = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold mb-1">السعر الحصري (دج) *</label>
-                      <input
-                        type="number"
-                        min="0"
+                      <MathPriceInput
+                        min={0}
                         value={editingPage.postPurchaseUpsell.price}
-                        onChange={e =>
+                        onValueChange={val =>
                           setEditingPage({
                             ...editingPage,
                             postPurchaseUpsell: {
                               ...editingPage.postPurchaseUpsell!,
-                              price: Math.max(0, Number(e.target.value) || 0)
+                              price: Math.max(0, val ?? 0)
                             }
                           })
                         }
@@ -2850,16 +2860,16 @@ export const LandingPagesTab: React.FC<Props> = ({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold mb-1">السعر قبل الخصم</label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={editingPage.postPurchaseUpsell.comparePrice || ''}
-                        onChange={e =>
+                      <MathPriceInput
+                        min={0}
+                        allowEmpty
+                        value={editingPage.postPurchaseUpsell.comparePrice}
+                        onValueChange={val =>
                           setEditingPage({
                             ...editingPage,
                             postPurchaseUpsell: {
                               ...editingPage.postPurchaseUpsell!,
-                              comparePrice: e.target.value ? Number(e.target.value) : undefined
+                              comparePrice: val
                             }
                           })
                         }
@@ -4388,15 +4398,29 @@ export const LandingPagesTab: React.FC<Props> = ({
                               <label className="block text-[10px] text-slate-500 mb-0.5">
                                 السعر (دج)
                               </label>
-                              <input
-                                type="number"
+                              <MathPriceInput
                                 min={1}
-                                dir="ltr"
-                                value={draft.price}
-                                onChange={e =>
+                                value={
+                                  Number.isFinite(Number(draft.price)) && draft.price !== ''
+                                    ? Number(draft.price)
+                                    : offer.price
+                                }
+                                onDraftChange={raw =>
                                   setQuickPriceDrafts(prev => ({
                                     ...prev,
-                                    [offer.id]: { ...draft, price: e.target.value }
+                                    [offer.id]: {
+                                      ...(prev[offer.id] || draft),
+                                      price: raw
+                                    }
+                                  }))
+                                }
+                                onValueChange={val =>
+                                  setQuickPriceDrafts(prev => ({
+                                    ...prev,
+                                    [offer.id]: {
+                                      ...(prev[offer.id] || draft),
+                                      price: val !== undefined ? String(val) : ''
+                                    }
                                   }))
                                 }
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold tabular-nums text-slate-900 dark:text-white outline-none focus:border-emerald-500"
@@ -4406,16 +4430,31 @@ export const LandingPagesTab: React.FC<Props> = ({
                               <label className="block text-[10px] text-slate-500 mb-0.5">
                                 قبل الخصم (اختياري)
                               </label>
-                              <input
-                                type="number"
+                              <MathPriceInput
                                 min={0}
-                                dir="ltr"
+                                allowEmpty
                                 placeholder="—"
-                                value={draft.comparePrice}
-                                onChange={e =>
+                                value={
+                                  draft.comparePrice !== '' && Number.isFinite(Number(draft.comparePrice))
+                                    ? Number(draft.comparePrice)
+                                    : undefined
+                                }
+                                onDraftChange={raw =>
                                   setQuickPriceDrafts(prev => ({
                                     ...prev,
-                                    [offer.id]: { ...draft, comparePrice: e.target.value }
+                                    [offer.id]: {
+                                      ...(prev[offer.id] || draft),
+                                      comparePrice: raw
+                                    }
+                                  }))
+                                }
+                                onValueChange={val =>
+                                  setQuickPriceDrafts(prev => ({
+                                    ...prev,
+                                    [offer.id]: {
+                                      ...(prev[offer.id] || draft),
+                                      comparePrice: val !== undefined ? String(val) : ''
+                                    }
                                   }))
                                 }
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs tabular-nums text-slate-700 dark:text-slate-200 outline-none focus:border-emerald-500"

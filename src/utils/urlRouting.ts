@@ -11,6 +11,8 @@ const RESERVED_ROOT_PATHS = new Set([
   'dashboard',
   'review',
   'confirm-order',
+  'privacy',
+  'privacy-policy',
   'api',
   'assets',
   'index.html',

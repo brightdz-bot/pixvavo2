@@ -1776,6 +1776,29 @@ export const PublicStorefront: React.FC<Props> = ({
                     سلة المشتريات ({cartCount})
                   </button>
                 </li>
+                <li>
+                  <a
+                    href={
+                      store.subdomain &&
+                      store.subdomain !== 'bright-dz' &&
+                      typeof window !== 'undefined' &&
+                      isPlatformDefaultHost(window.location.hostname)
+                        ? `/privacy?store=${encodeURIComponent(store.subdomain)}`
+                        : '/privacy'
+                    }
+                    onClick={e => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      const href = e.currentTarget.getAttribute('href') || '/privacy';
+                      window.history.pushState({}, '', href);
+                      window.dispatchEvent(new PopStateEvent('popstate'));
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="hover:text-[color:var(--sf-ivory)] transition-colors"
+                  >
+                    {locale === 'fr' ? 'Politique de confidentialité' : 'سياسة الخصوصية'}
+                  </a>
+                </li>
               </ul>
             </div>
 
@@ -1847,6 +1870,28 @@ export const PublicStorefront: React.FC<Props> = ({
           <div className="mt-8 pt-6 border-t border-[color:var(--sf-line)] flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[color:var(--sf-mute)]">
             <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4">
               <span>{tr.rightsReserved(new Date().getFullYear(), store.name)}</span>
+              <span className="hidden sm:inline opacity-40">·</span>
+              <a
+                href={
+                  store.subdomain &&
+                  store.subdomain !== 'bright-dz' &&
+                  typeof window !== 'undefined' &&
+                  isPlatformDefaultHost(window.location.hostname)
+                    ? `/privacy?store=${encodeURIComponent(store.subdomain)}`
+                    : '/privacy'
+                }
+                onClick={e => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  const href = e.currentTarget.getAttribute('href') || '/privacy';
+                  window.history.pushState({}, '', href);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="font-semibold hover:text-[color:var(--sf-ivory)] underline underline-offset-4 transition-colors"
+              >
+                {locale === 'fr' ? 'Politique de confidentialité' : 'سياسة الخصوصية'}
+              </a>
               <span className="hidden sm:inline opacity-40">·</span>
               <span>{tr.announcementDefault}</span>
               {typeof window !== 'undefined' && isPlatformDefaultHost(window.location.hostname) && (

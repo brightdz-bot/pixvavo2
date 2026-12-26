@@ -34,6 +34,9 @@ const ReviewSubmitPage = React.lazy(() =>
 const SaasLandingPage = React.lazy(() =>
   import('./components/visitor/SaasLandingPage').then(m => ({ default: m.SaasLandingPage }))
 );
+const PrivacyPolicyPage = React.lazy(() =>
+  import('./components/storefront/PrivacyPolicyPage').then(m => ({ default: m.PrivacyPolicyPage }))
+);
 import { OfflineIndicator } from './components/common/OfflineIndicator';
 
 const RouteLoadingFallback: React.FC = () => (
@@ -79,6 +82,17 @@ function extractReviewTokenFromUrl(): string | null {
 
 function getInitialSlugFromUrl(): string | null {
   return extractLandingSlugFromLocation();
+}
+
+function isPrivacyRouteFromUrl(): boolean {
+  try {
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (pathname === '/privacy' || pathname === '/privacy-policy') return true;
+    const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+    return hash === '#/privacy' || hash === '#/privacy-policy';
+  } catch {
+    return false;
+  }
 }
 
 function isSaasRouteFromUrl(): { active: boolean; initialAuthMode: 'register' | null } {
@@ -136,8 +150,9 @@ function isOwnerRouteFromUrl(): boolean {
   }
 }
 
-function resolveInitialView(): 'merchant' | 'storefront' | 'owner' | 'saas' {
+function resolveInitialView(): 'merchant' | 'storefront' | 'owner' | 'saas' | 'privacy' {
   if (isOwnerRouteFromUrl()) return 'owner';
+  if (isPrivacyRouteFromUrl()) return 'privacy';
   if (isSaasRouteFromUrl().active) return 'saas';
   if (isAdminRouteFromUrl()) return 'merchant';
   return 'storefront';
@@ -162,7 +177,7 @@ function AppContent() {
   const [reviewToken, setReviewToken] = useState<string | null>(() =>
     extractReviewTokenFromUrl()
   );
-  const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner' | 'saas'>(() =>
+  const [currentView, setCurrentView] = useState<'merchant' | 'storefront' | 'owner' | 'saas' | 'privacy'>(() =>
     resolveInitialView()
   );
   const [saasAuthMode, setSaasAuthMode] = useState<'register' | null>(
@@ -305,7 +320,7 @@ function AppContent() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans" dir="rtl">
-      {!isSupabaseMode && currentView !== 'owner' && currentView !== 'saas' && (
+      {!isSupabaseMode && currentView !== 'owner' && currentView !== 'saas' && currentView !== 'privacy' && (
         <Suspense fallback={null}>
           <RoleSwitcherBanner
             currentView={currentView}
@@ -343,6 +358,12 @@ function AppContent() {
         <Suspense fallback={<RouteLoadingFallback />}>
           {currentView === 'owner' ? (
             <PlatformOwnerDashboard onExitToStorefront={() => handleGoToStorefront()} />
+          ) : currentView === 'privacy' ? (
+            <PrivacyPolicyPage
+              initialStore={currentStore}
+              subdomain={currentStore?.subdomain || currentSubdomain}
+              onReturnToStore={() => handleGoToStorefront()}
+            />
           ) : currentView === 'saas' ? (
             <SaasLandingPage
               initialAuthMode={saasAuthMode}
