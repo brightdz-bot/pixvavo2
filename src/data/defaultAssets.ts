@@ -24,7 +24,14 @@ export const DEFAULT_ASSETS = {
   neckMassagerControls: '/assets/products/neck-massager-controls.jpg',
   neckMassagerWearing: '/assets/products/neck-massager-wearing.jpg',
   neckMassagerFit: '/assets/products/neck-massager-fit.jpg',
-  neckMassagerBox: '/assets/products/neck-massager-box.jpg'
+  neckMassagerBox: '/assets/products/neck-massager-box.jpg',
+  binfenWalletHero: '/assets/products/binfen-wallet-hero.jpg',
+  binfenWalletMagnetic: '/assets/products/binfen-wallet-magnetic.jpg',
+  binfenWalletStand: '/assets/products/binfen-wallet-stand.jpg',
+  binfenWalletInterior: '/assets/products/binfen-wallet-interior.jpg',
+  binfenWalletLeather: '/assets/products/binfen-wallet-leather.jpg',
+  binfenWalletGrid: '/assets/products/binfen-wallet-grid.jpg',
+  binfenWalletInfographicAr: '/assets/products/binfen-wallet-infographic-ar.jpg'
 };
 
 /**
@@ -46,7 +53,14 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/neck-massager-controls.jpg': '/assets/products/neck-massager-controls.webp',
   '/assets/products/neck-massager-wearing.jpg': '/assets/products/neck-massager-wearing.webp',
   '/assets/products/neck-massager-fit.jpg': '/assets/products/neck-massager-fit.webp',
-  '/assets/products/neck-massager-box.jpg': '/assets/products/neck-massager-box.webp'
+  '/assets/products/neck-massager-box.jpg': '/assets/products/neck-massager-box.webp',
+  '/assets/products/binfen-wallet-hero.jpg': '/assets/products/binfen-wallet-hero.webp',
+  '/assets/products/binfen-wallet-magnetic.jpg': '/assets/products/binfen-wallet-magnetic.webp',
+  '/assets/products/binfen-wallet-stand.jpg': '/assets/products/binfen-wallet-stand.webp',
+  '/assets/products/binfen-wallet-interior.jpg': '/assets/products/binfen-wallet-interior.webp',
+  '/assets/products/binfen-wallet-leather.jpg': '/assets/products/binfen-wallet-leather.webp',
+  '/assets/products/binfen-wallet-grid.jpg': '/assets/products/binfen-wallet-grid.webp',
+  '/assets/products/binfen-wallet-infographic-ar.jpg': '/assets/products/binfen-wallet-infographic-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {

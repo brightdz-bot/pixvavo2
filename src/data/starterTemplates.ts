@@ -186,3 +186,129 @@ export function createSmartNeckMassagerLandingPage(
     updatedAt: now
   };
 }
+
+export const BINFEN_WALLET_SLUG = 'binfen-magsafe-wallet';
+
+export function createBinfenWalletLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.binfenWalletInfographicAr,
+    DEFAULT_ASSETS.binfenWalletLeather
+  ];
+  const faqs = [
+    {
+      id: 'binfen_faq_1',
+      question: 'هل المغناطيس قوي فعلاً ولا تسقط المحفظة من الهاتف؟',
+      answer:
+        'نعم، تعتمد المحفظة على مغناطيس MagSafe قوي وتلقائي المحاذاة يلتصق بإحكام بظهر الهاتف أثناء الاستخدام اليومي ووضعها وإخراجها من الجيب، مع ثبات عالٍ أيضاً عند استخدامها كحامل أفقي.'
+    },
+    {
+      id: 'binfen_faq_2',
+      question: 'هل المحفظة متوافقة مع هاتفي؟ (مهم قبل الطلب)',
+      answer:
+        'تعمل المحفظة مباشرةً على جميع أجهزة iPhone 12 فما فوق (12 / 13 / 14 / 15 / 16 / 17) بفضل تقنية MagSafe المدمجة. كما تعمل على أي هاتف آخر (آيفون قديم أو أندرويد) بشرط استخدام غلاف MagSafe — ملاحظة: المحفظة لا تأتي مع حلقة مغناطيسية خارجية.'
+    },
+    {
+      id: 'binfen_faq_3',
+      question: 'كم بطاقة ونقود تستوعب وهل تصبح سميكة؟',
+      answer:
+        'بفضل التصميم الذكي ثلاثي الطي (Trifold)، تتسع المحفظة لغاية 6 بطاقات + جيب خارجي للوصول السريع + نافذة شفافة لبطاقة التعريف أو رخصة السياقة + مكان للأوراق النقدية المطوية، مع الحفاظ على سماكة نحيفة وأنيقة في الجيب.'
+    },
+    {
+      id: 'binfen_faq_4',
+      question: 'هل تحمي بطاقاتي البنكية (الذهبية / CIB) من المغناطيس أو المسح غير المصرح به؟',
+      answer:
+        'نعم، المحفظة مزوّدة بطبقة حماية RFID مدمجة لحماية بطاقاتك البنكية وبطاقات الدخول من القراءة غير المصرح بها ومن تأثير المغناطيس.'
+    },
+    {
+      id: 'binfen_faq_5',
+      question: 'ما هو اللون المتوفر وكيف يتم الدفع والتوصيل؟',
+      answer:
+        'اللون المتوفر حالياً هو الأسود الفحمي المطفي مع البيج الكاكي (المطابق للصور تماماً). التوصيل سريع لكافة الـ 58 ولاية (للمنزل أو لمكتب الشحن Stop Desk)، والدفع نقداً عند الاستلام بعد المعاينة.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_binfen_magsafe_wallet',
+    storeId,
+    slug: options?.slug || BINFEN_WALLET_SLUG,
+    title: 'محفظة مغناطيسية + حامل هاتف 2 في 1 — BINFEN COLOR',
+    highlightTitle: 'بطاقاتك، نقودك، وحامل هاتفك في قطعة رجالية فاخرة (MagSafe)',
+    description:
+      'استغنِ عن المحفظة الضخمة واجعل كل ما تحتاجه ملتصقاً بهاتفك بأناقة وثبات! اللون المتوفر: أسود فحمي مطفي × بيج كاكي (مطابق للصور تماماً).\n\n' +
+      '🧲 تثبيت مغناطيسي قوي وتلقائي المحاذاة (MagSafe): ثبات فوري ومُحكم على ظهر الهاتف.\n' +
+      '📱 حامل هاتف أفقي ثابت (Kickstand): لمشاهدة الفيديوهات والمكالمات بكل راحة.\n' +
+      '💳 سعة ذكية ثلاثية الطي (Trifold): تتسع حتى 6 بطاقات + جيب وصول سريع + نافذة شفافة للهوية/رخصة السياقة + مكان للأوراق النقدية.\n' +
+      '🛡️ جلد فاخر وحماية RFID: خامة محبّبة، خياطة متقنة، تصميم رجالي نحيف وطبقة حماية للبطاقات.\n\n' +
+      '⚠️ التوافق المهم قبل الطلب: تعمل مباشرةً مع أجهزة iPhone 12 فما فوق (MagSafe)، أو مع أي هاتف آخر عبر غلاف MagSafe (لا تأتي مع حلقة مغناطيسية منفصلة).',
+    category: 'إكسسوارات الهواتف الفاخرة',
+    stock: 40,
+    badgeText: 'تخفيض 1,000 دج',
+    mainImage: DEFAULT_ASSETS.binfenWalletHero,
+    galleryImages: [
+      DEFAULT_ASSETS.binfenWalletHero,
+      DEFAULT_ASSETS.binfenWalletMagnetic,
+      DEFAULT_ASSETS.binfenWalletStand,
+      DEFAULT_ASSETS.binfenWalletInterior,
+      DEFAULT_ASSETS.binfenWalletLeather,
+      DEFAULT_ASSETS.binfenWalletGrid
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'binfen_pack1',
+        title: 'قطعة واحدة — محفظة BINFEN COLOR 2 في 1',
+        subtitle: 'أسود فحمي × بيج كاكي • معاينة قبل الدفع • توصيل 58 ولاية',
+        quantity: 1,
+        price: 2900,
+        costPrice: 1200,
+        comparePrice: 3900,
+        isDefault: true
+      },
+      {
+        id: 'binfen_pack2',
+        title: 'عرض القطعتين — وفّر 600 دج إضافية',
+        subtitle: 'قطعتان بسعر مخفّض — مثالية لك وكهدية رجالية فاخرة',
+        quantity: 2,
+        price: 5200,
+        costPrice: 2300,
+        comparePrice: 5800,
+        badge: 'الأكثر طلباً',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      primaryColor: '#c8a15b',
+      primaryHoverColor: '#b08a46',
+      bgColor: '#0d0f0e',
+      surfaceColor: '#151917',
+      softTintColor: '#1b201d',
+      borderColor: '#2a2f2b',
+      textColor: '#ffffff',
+      accentColor: '#c8a15b',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 12
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+

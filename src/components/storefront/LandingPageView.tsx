@@ -2874,7 +2874,7 @@ export const LandingPageView: React.FC<Props> = ({
             key="hero-description"
             className={`${
               variant === 'direct_split' ? 'text-sm' : 'text-sm sm:text-base'
-            } leading-relaxed ${mutedTextClass} ${
+            } leading-relaxed whitespace-pre-line ${mutedTextClass} ${
               variant === 'visual_story' && heroDescAlign === 'center' ? 'max-w-2xl mx-auto' : ''
             } ${textAlignClass(heroDescAlign)}`}
           >

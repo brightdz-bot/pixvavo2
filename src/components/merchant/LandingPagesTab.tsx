@@ -26,7 +26,9 @@ import {
 import { DEFAULT_ASSETS } from '../../data/defaultAssets';
 import {
   createSmartNeckMassagerLandingPage,
-  SMART_NECK_MASSAGER_SLUG
+  SMART_NECK_MASSAGER_SLUG,
+  createBinfenWalletLandingPage,
+  BINFEN_WALLET_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -246,6 +248,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [editingVariantMediaKey, setEditingVariantMediaKey] = useState<string | null>(null);
   const [templatePickerMode, setTemplatePickerMode] = useState<'create' | 'switch' | null>(null);
   const [isAddingStarterProduct, setIsAddingStarterProduct] = useState(false);
+  const [isAddingBinfenProduct, setIsAddingBinfenProduct] = useState(false);
+
+  const hasBinfenWalletPage = landingPages.some(
+    p =>
+      p.id === 'lp_binfen_magsafe_wallet' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(BINFEN_WALLET_SLUG))
+  );
+
+  const handleAddBinfenWalletTemplate = async () => {
+    if (isAddingBinfenProduct) return;
+    setIsAddingBinfenProduct(true);
+    try {
+      const randId = 'lp_binfen_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createBinfenWalletLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${BINFEN_WALLET_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingBinfenProduct(false);
+    }
+  };
 
   const hasNeckMassagerPage = landingPages.some(
     p =>
@@ -4196,6 +4224,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasBinfenWalletPage && (
+            <button
+              type="button"
+              onClick={handleAddBinfenWalletTemplate}
+              disabled={isAddingBinfenProduct}
+              className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingBinfenProduct
+                  ? 'جاري نشر صفحة محفظة BINFEN COLOR...'
+                  : 'إضافة منتج جاهز: محفظة BINFEN COLOR'}
+              </span>
+            </button>
+          )}
           {!hasNeckMassagerPage && (
             <button
               type="button"

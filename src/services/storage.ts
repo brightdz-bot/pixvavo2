@@ -26,7 +26,9 @@ import {
   createLevitatingLampLandingPage,
   LEVITATING_LAMP_SLUG,
   createSmartNeckMassagerLandingPage,
-  SMART_NECK_MASSAGER_SLUG
+  SMART_NECK_MASSAGER_SLUG,
+  createBinfenWalletLandingPage,
+  BINFEN_WALLET_SLUG
 } from '../data/starterTemplates';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS } from '../data/wilayas';
 import {
@@ -359,6 +361,10 @@ const INITIAL_STORES: Store[] = [
 ];
 
 const INITIAL_LANDING_PAGES: LandingPage[] = [
+  createBinfenWalletLandingPage('store_bright_dz', {
+    id: 'lp_binfen_magsafe_wallet',
+    whatsappNumber: '213798353165'
+  }),
   createSmartNeckMassagerLandingPage('store_bright_dz', {
     id: 'lp_smart_neck_massager',
     whatsappNumber: '213798353165'
@@ -810,6 +816,27 @@ class StorageService {
             localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
           }
           localStorage.setItem(neckMassagerSeededKey, '1');
+        }
+
+        const binfenWalletSeededKey = 'brightdz_seeded_binfen_wallet_v1';
+        if (!localStorage.getItem(binfenWalletSeededKey)) {
+          const alreadyExists = currentPages.some(
+            (p: LandingPage) =>
+              p?.id === 'lp_binfen_magsafe_wallet' ||
+              (typeof p?.slug === 'string' &&
+                p.slug.toLowerCase().startsWith(BINFEN_WALLET_SLUG))
+          );
+          if (!alreadyExists) {
+            const firstStoreId =
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+            const binfenPage = createBinfenWalletLandingPage(firstStoreId, {
+              id: 'lp_binfen_magsafe_wallet',
+              whatsappNumber: '213798353165'
+            });
+            currentPages = [binfenPage, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
+          }
+          localStorage.setItem(binfenWalletSeededKey, '1');
         }
       }
     } catch {
