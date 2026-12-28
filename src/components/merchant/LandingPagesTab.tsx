@@ -28,7 +28,9 @@ import {
   createSmartNeckMassagerLandingPage,
   SMART_NECK_MASSAGER_SLUG,
   createBinfenWalletLandingPage,
-  BINFEN_WALLET_SLUG
+  BINFEN_WALLET_SLUG,
+  createWordChallengeBoardLandingPage,
+  WORD_CHALLENGE_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -251,6 +253,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [templatePickerMode, setTemplatePickerMode] = useState<'create' | 'switch' | null>(null);
   const [isAddingStarterProduct, setIsAddingStarterProduct] = useState(false);
   const [isAddingBinfenProduct, setIsAddingBinfenProduct] = useState(false);
+  const [isAddingWordChallengeProduct, setIsAddingWordChallengeProduct] = useState(false);
+
+  const hasWordChallengePage = landingPages.some(
+    p =>
+      p.id === 'lp_word_challenge_board' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(WORD_CHALLENGE_SLUG))
+  );
+
+  const handleAddWordChallengeTemplate = async () => {
+    if (isAddingWordChallengeProduct) return;
+    setIsAddingWordChallengeProduct(true);
+    try {
+      const randId = 'lp_word_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createWordChallengeBoardLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${WORD_CHALLENGE_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingWordChallengeProduct(false);
+    }
+  };
 
   const hasBinfenWalletPage = landingPages.some(
     p =>
@@ -4234,6 +4262,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasWordChallengePage && (
+            <button
+              type="button"
+              onClick={handleAddWordChallengeTemplate}
+              disabled={isAddingWordChallengeProduct}
+              className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingWordChallengeProduct
+                  ? 'جاري نشر صفحة لوحة تحدّي الكلمات...'
+                  : 'إضافة منتج جاهز: لوحة تحدّي الكلمات (3,500 دج)'}
+              </span>
+            </button>
+          )}
           {!hasBinfenWalletPage && (
             <button
               type="button"

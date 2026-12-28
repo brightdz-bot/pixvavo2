@@ -31,7 +31,14 @@ export const DEFAULT_ASSETS = {
   binfenWalletInterior: '/assets/products/binfen-wallet-interior.jpg',
   binfenWalletLeather: '/assets/products/binfen-wallet-leather.jpg',
   binfenWalletGrid: '/assets/products/binfen-wallet-grid.jpg',
-  binfenWalletInfographicAr: '/assets/products/binfen-wallet-infographic-ar.jpg'
+  binfenWalletInfographicAr: '/assets/products/binfen-wallet-infographic-ar.jpg',
+  wordChallengeBoard: '/assets/products/word-challenge-board.jpg',
+  wordChallengeTiles: '/assets/products/word-challenge-tiles.jpg',
+  wordChallengeCards: '/assets/products/word-challenge-cards.jpg',
+  wordChallengeWorkbook: '/assets/products/word-challenge-workbook.jpg',
+  wordChallengePlay: '/assets/products/word-challenge-play.jpg',
+  wordChallengeInfographicAr: '/assets/products/word-challenge-infographic-ar.jpg',
+  wordChallengeBenefitsAr: '/assets/products/word-challenge-benefits-ar.jpg'
 };
 
 /**
@@ -60,7 +67,14 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/binfen-wallet-interior.jpg': '/assets/products/binfen-wallet-interior.webp',
   '/assets/products/binfen-wallet-leather.jpg': '/assets/products/binfen-wallet-leather.webp',
   '/assets/products/binfen-wallet-grid.jpg': '/assets/products/binfen-wallet-grid.webp',
-  '/assets/products/binfen-wallet-infographic-ar.jpg': '/assets/products/binfen-wallet-infographic-ar.webp'
+  '/assets/products/binfen-wallet-infographic-ar.jpg': '/assets/products/binfen-wallet-infographic-ar.webp',
+  '/assets/products/word-challenge-board.jpg': '/assets/products/word-challenge-board.webp',
+  '/assets/products/word-challenge-tiles.jpg': '/assets/products/word-challenge-tiles.webp',
+  '/assets/products/word-challenge-cards.jpg': '/assets/products/word-challenge-cards.webp',
+  '/assets/products/word-challenge-workbook.jpg': '/assets/products/word-challenge-workbook.webp',
+  '/assets/products/word-challenge-play.jpg': '/assets/products/word-challenge-play.webp',
+  '/assets/products/word-challenge-infographic-ar.jpg': '/assets/products/word-challenge-infographic-ar.webp',
+  '/assets/products/word-challenge-benefits-ar.jpg': '/assets/products/word-challenge-benefits-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {

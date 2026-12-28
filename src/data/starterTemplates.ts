@@ -312,3 +312,131 @@ export function createBinfenWalletLandingPage(
   };
 }
 
+export const WORD_CHALLENGE_SLUG = 'word-challenge-board';
+
+export function createWordChallengeBoardLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.wordChallengeInfographicAr,
+    DEFAULT_ASSETS.wordChallengeBenefitsAr
+  ];
+  const faqs = [
+    {
+      id: 'word_faq_1',
+      question: 'ما هو العمر والطور الدراسي المناسب للوحة تحدّي الكلمات؟',
+      answer:
+        'اللعبة مصمّمة وفق المنهج الابتدائي الجزائري وتناسب الأطفال من 5 إلى 9 سنوات (القسم التحضيري، السنة الأولى، السنة الثانية، والسنة الثالثة ابتدائي)، سواء لتعلّم القراءة من البداية أو لتقوية الإملاء والتركيز.'
+    },
+    {
+      id: 'word_faq_2',
+      question: 'ماذا تحتوي العلبة الكاملة عند الاستلام؟',
+      answer:
+        'تحتوي على: لوح تفاعلي متين ومقاوم للماء، مجموعة كاملة من الحروف العربية الملوّنة بجميع أشكالها (أول، وسط، وآخر الكلمة)، قطع الحركات والتشكيل والمدود والشدّة، بطاقات تعليمية مصوّرة، كتيّب 100 تحدٍّ بـ 5 مستويات متدرّجة، ودليل اللعب والمتابعة للأولياء.'
+    },
+    {
+      id: 'word_faq_3',
+      question: 'طفلي حافظ الحروف لكنه يجد صعوبة في ربطها وقراءة الكلمات، هل تساعده؟',
+      answer:
+        'نعم، هذا هو الهدف الأساسي من اللوحة! عندما يمسك الطفل الحروف بيده ويركّب الكلمة ويضع الحركات فوقها ويقارنها بالبطاقة، يفهم آلية دمج الحروف وتشكيل الكلمات بسرعة وبطريقة ممتعة بدون ضغط أو ملل.'
+    },
+    {
+      id: 'word_faq_4',
+      question: 'هل اللوح والقطع متينة وتتحمّل استخدام الأطفال اليومي؟',
+      answer:
+        'نعم بالتأكيد، اللوح والقطع مصنوعة من خامة سميكة متينة ومقاومة للماء وسهلة التنظيف، ما يجعلها مناسبة للاستعمال اليومي في البيت أو حتى في أقسام التعليم الابتدائي والتحضيري.'
+    },
+    {
+      id: 'word_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني المعاينة قبل الدفع؟',
+      answer:
+        'التوصيل سريع ومتوفر إلى جميع الولايات الـ 58 (للمنزل أو لمكتب الشحن Stop Desk)، والدفع يكون نقداً عند الاستلام بعد فتح الطرد ومعاينة المنتج والتأكد من جميع قطعه.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_word_challenge_board',
+    storeId,
+    slug: options?.slug || WORD_CHALLENGE_SLUG,
+    title: 'لوحة تحدّي الكلمات للغة العربية — وفق المنهج الابتدائي الجزائري',
+    highlightTitle: 'يتعلّم طفلك القراءة والإملاء والتشكيل باللعب... بعيداً عن الهاتف!',
+    description:
+      'طفلك حافظ الحروف ومازال يجد صعوبة في قراءة الكلمات أو الإملاء؟ «لوحة تحدّي الكلمات» تحوّل تعلّم اللغة العربية إلى لعبة ممتعة وتفاعلية يشارك فيها بيده وعقله بعيداً عن شاشة الهاتف!\n\n' +
+      '🧩 لوح تعليمي متين ومقاوم للماء: مزوّد بخانات دقيقة لتركيب الحروف ووضع التشكيل فوقها بسهولة.\n' +
+      '🎨 حروف وحركات ملوّنة شاملة: تشمل أشكال الحرف (بداية، وسط، ونهاية الكلمة) مع الفتحة والضمة والكسرة والمدود والشدّة والتنوين.\n' +
+      '🃏 بطاقات تعليمية مصوّرة: تساعد الطفل على ربط الصورة بالكلمة ونطقها وتشكيلها بشكل صحيح.\n' +
+      '📘 كتيّب 100 تحدٍّ بـ 5 مستويات + دليل المتابعة: يتدرّج مع طفلك من التحضيري حتى السنة الثالثة ابتدائي ويسمح لك بمراقبة تطوّره يومياً.\n' +
+      '📱 هدية إضافية: أكثر من 100 تحدٍّ إلكتروني متجدّد طوال السنة.\n\n' +
+      '🎁 عرض العائلة المميّز: قطعة واحدة بـ 3,500 دج فقط — أو قطعتان بـ 6,400 دج (وفّر 600 دج)!',
+    category: 'الألعاب التعليمية للأطفال',
+    stock: 45,
+    badgeText: 'تخفيض 1,000 دج',
+    mainImage: DEFAULT_ASSETS.wordChallengeBoard,
+    galleryImages: [
+      DEFAULT_ASSETS.wordChallengeBoard,
+      DEFAULT_ASSETS.wordChallengeTiles,
+      DEFAULT_ASSETS.wordChallengeCards,
+      DEFAULT_ASSETS.wordChallengeWorkbook,
+      DEFAULT_ASSETS.wordChallengePlay
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'word_pack1',
+        title: 'قطعة واحدة — لوحة تحدّي الكلمات الكاملة',
+        subtitle: 'اللوح المقاوم للماء + الحروف والتشكيل + البطاقات + كتيّب 100 تحدٍّ + دليل المتابعة',
+        quantity: 1,
+        price: 3500,
+        costPrice: 2800,
+        comparePrice: 4500,
+        isDefault: true
+      },
+      {
+        id: 'word_pack2',
+        title: 'عرض القطعتين (للإخوة أو كهدية) — وفّر 600 دج',
+        subtitle: 'لوحتان كاملتان بسعر مخفّض — مثالية لإخوة أو للمشاركة مع العائلة',
+        quantity: 2,
+        price: 6400,
+        costPrice: 5600,
+        comparePrice: 7000,
+        badge: 'الأكثر طلباً • وفّر 600 دج',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...(LANDING_THEME_PRESETS[1] || LANDING_THEME_PRESETS[0]),
+      presetId: 'edu-bright-trust',
+      name: 'تعليمي مشرق (Bright DZ)',
+      primaryColor: '#059669',
+      primaryHoverColor: '#047857',
+      bgColor: '#f8fafc',
+      surfaceColor: '#ffffff',
+      softTintColor: '#ecfdf5',
+      borderColor: '#cbd5e1',
+      textColor: '#0f172a',
+      accentColor: '#d97706',
+      isDark: false
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 15
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+

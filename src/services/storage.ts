@@ -28,7 +28,9 @@ import {
   createSmartNeckMassagerLandingPage,
   SMART_NECK_MASSAGER_SLUG,
   createBinfenWalletLandingPage,
-  BINFEN_WALLET_SLUG
+  BINFEN_WALLET_SLUG,
+  createWordChallengeBoardLandingPage,
+  WORD_CHALLENGE_SLUG
 } from '../data/starterTemplates';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS } from '../data/wilayas';
 import {
@@ -361,6 +363,10 @@ const INITIAL_STORES: Store[] = [
 ];
 
 const INITIAL_LANDING_PAGES: LandingPage[] = [
+  createWordChallengeBoardLandingPage('store_bright_dz', {
+    id: 'lp_word_challenge_board',
+    whatsappNumber: '213798353165'
+  }),
   createBinfenWalletLandingPage('store_bright_dz', {
     id: 'lp_binfen_magsafe_wallet',
     whatsappNumber: '213798353165'
@@ -837,6 +843,27 @@ class StorageService {
             localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
           }
           localStorage.setItem(binfenWalletSeededKey, '1');
+        }
+
+        const wordChallengeSeededKey = 'brightdz_seeded_word_challenge_v1';
+        if (!localStorage.getItem(wordChallengeSeededKey)) {
+          const alreadyExists = currentPages.some(
+            (p: LandingPage) =>
+              p?.id === 'lp_word_challenge_board' ||
+              (typeof p?.slug === 'string' &&
+                p.slug.toLowerCase().startsWith(WORD_CHALLENGE_SLUG))
+          );
+          if (!alreadyExists) {
+            const firstStoreId =
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+            const wordPage = createWordChallengeBoardLandingPage(firstStoreId, {
+              id: 'lp_word_challenge_board',
+              whatsappNumber: '213798353165'
+            });
+            currentPages = [wordPage, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
+          }
+          localStorage.setItem(wordChallengeSeededKey, '1');
         }
       }
     } catch {
