@@ -2272,6 +2272,8 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                   store={store}
                   orders={orders}
                   landingPages={landingPages}
+                  abandonedOrders={abandonedOrders}
+                  customerReviews={customerReviews}
                   apiConfig={apiConfig}
                   onSaveAdSpend={handleSaveAdSpend}
                   onSelectOrder={ord => {
@@ -2279,6 +2281,13 @@ export const MerchantDashboard: React.FC<Props> = ({ onGoToStorefront }) => {
                     setActiveTab('orders');
                   }}
                   onGoToPages={() => setActiveTab('pages')}
+                  onGoToOrders={() => setActiveTab('orders')}
+                  onGoToAbandoned={() => setActiveTab('abandoned')}
+                  onGoToReviews={() => setActiveTab('reviews')}
+                  onGoToCustomers={() => setActiveTab('customers')}
+                  onQuickUpdateOrderStatus={(orderId, newStatus, note) =>
+                    handleUpdateOrderStatus(orderId, newStatus, note)
+                  }
                   onRestockPage={handleRestockPage}
                 />
               )}

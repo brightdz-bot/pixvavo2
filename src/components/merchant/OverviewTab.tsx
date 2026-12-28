@@ -1,35 +1,66 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Store, Order, LandingPage, StoreApiConfig } from '../../types';
-import { formatDZD, ALGERIA_WILAYAS } from '../../data/wilayas';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AbandonedOrder,
+  CustomerReviewSubmission,
+  LandingPage,
+  Order,
+  OrderStatus,
+  Store,
+  StoreApiConfig
+} from '../../types';
+import { formatDZD } from '../../data/wilayas';
 import { ORDER_STAGE_LABELS } from '../../services/integrations';
 import { collectLowVariantStockAlerts } from '../../utils/variantStock';
 import {
-  TrendingUp,
-  ShoppingBag,
   AlertTriangle,
-  Clock,
+  ArrowDownRight,
+  ArrowLeft,
   ArrowUpRight,
+  Building2,
+  Check,
   CheckCircle,
-  Eye,
+  Clock,
   DollarSign,
-  Megaphone,
+  Eye,
+  Filter,
+  Home,
+  Loader2,
   Percent,
-  MapPin,
-  Layers,
-  RotateCcw,
-  Truck,
-  CheckCircle2,
-  Save,
-  Info,
+  ShieldAlert,
+  TrendingUp,
   Wallet,
-  Ban,
-  Award
+  X
 } from 'lucide-react';
+import {
+  buildCallCenterAnalytics,
+  buildHourlyActivity,
+  buildPageAnalytics,
+  buildPriorityActions,
+  buildTimeSeries,
+  buildWilayaAnalytics,
+  computeCohortStats,
+  computeDeliveryModeSplit,
+  computeDeltaPct,
+  computeRepeatCustomerRate,
+  computeStoreHealthScore,
+  filterOrdersByScope,
+  formatCompactDZD,
+  formatPct,
+  formatRelativeTimeAr,
+  PeriodFilter
+} from './overview/analyticsEngine';
+import { HealthScoreCard } from './overview/HealthScoreCard';
+import { SalesPerformanceChart } from './overview/SalesPerformanceChart';
+import { InsightsStudioPanel } from './overview/InsightsStudioPanel';
+import { ProfitWaterfallSimulator } from './overview/ProfitWaterfallSimulator';
+import { WilayaProductExplorer } from './overview/WilayaProductExplorer';
 
 interface Props {
   store: Store;
   orders: Order[];
   landingPages: LandingPage[];
+  abandonedOrders?: AbandonedOrder[];
+  customerReviews?: CustomerReviewSubmission[];
   apiConfig?: StoreApiConfig | null;
   onSaveAdSpend?: (
     adSpendTotal: number,
@@ -38,148 +69,142 @@ interface Props {
   ) => Promise<void> | void;
   onSelectOrder: (order: Order) => void;
   onGoToPages: () => void;
+  onGoToOrders?: () => void;
+  onGoToAbandoned?: () => void;
+  onGoToReviews?: () => void;
+  onGoToCustomers?: () => void;
+  onQuickUpdateOrderStatus?: (
+    orderId: string,
+    newStatus: OrderStatus,
+    note?: string
+  ) => Promise<void> | void;
   onRestockPage: (pageId: string, addedStock: number) => void;
 }
 
-type PeriodFilter = 'all' | 'today' | '7d' | '30d';
-type BreakdownTab = 'pages' | 'wilayas';
-type WilayaSortKey = 'profit' | 'retour' | 'orders' | 'delivery' | 'revenue';
-type PageSortKey = 'profit' | 'retour' | 'orders' | 'revenue';
+const ORDER_STATUS_BADGE: Record<OrderStatus, string> = {
+  new: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
+  confirmed:
+    'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800/60',
+  shipping:
+    'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/60',
+  delivered:
+    'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
+  cancelled:
+    'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60'
+};
 
-interface CohortStats {
-  total: number;
-  newCount: number;
-  confirmedWaitingCount: number;
-  shippingCount: number;
-  confirmedTotal: number;
-  deliveredCount: number;
-  retourCount: number;
-  cancelledPreConfirmCount: number;
-  confirmationRate: number;
-  deliveryRate: number;
-  retourRate: number;
-  productRevenue: number;
-  totalCodCollected: number;
-  cogs: number;
-  missingCostDeliveredCount: number;
-}
-
-function everConfirmedOrder(order: Order): boolean {
-  if (order.status === 'confirmed' || order.status === 'shipping' || order.status === 'delivered') {
-    return true;
+const PRIORITY_TONE_STYLES: Record<
+  'amber' | 'rose' | 'emerald' | 'blue',
+  { wrap: string; dot: string; btn: string }
+> = {
+  amber: {
+    wrap: 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200/80 dark:border-amber-900/60',
+    dot: 'bg-amber-500',
+    btn: 'text-amber-800 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/50 hover:bg-amber-200/80'
+  },
+  rose: {
+    wrap: 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200/80 dark:border-rose-900/60',
+    dot: 'bg-rose-500',
+    btn: 'text-rose-800 dark:text-rose-300 bg-rose-100/80 dark:bg-rose-900/50 hover:bg-rose-200/80'
+  },
+  blue: {
+    wrap: 'bg-sky-50/70 dark:bg-sky-950/25 border-sky-200/80 dark:border-sky-900/60',
+    dot: 'bg-sky-500',
+    btn: 'text-sky-800 dark:text-sky-300 bg-sky-100/80 dark:bg-sky-900/50 hover:bg-sky-200/80'
+  },
+  emerald: {
+    wrap: 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-200/80 dark:border-emerald-900/60',
+    dot: 'bg-emerald-500',
+    btn: 'text-emerald-800 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-900/50 hover:bg-emerald-200/80'
   }
-  return (order.statusHistory || []).some(
-    h => h.status === 'confirmed' || h.status === 'shipping' || h.status === 'delivered'
+};
+
+const MiniSparkline: React.FC<{ values: number[]; color: string; id: string }> = ({
+  values,
+  color,
+  id
+}) => {
+  const safeVals = values.length >= 2 ? values : [0, ...(values.length ? values : [0])];
+  const w = 110;
+  const h = 32;
+  const min = Math.min(...safeVals);
+  const max = Math.max(...safeVals);
+  const span = max - min || 1;
+  const pts = safeVals.map((v, i) => ({
+    x: (i / (safeVals.length - 1)) * w,
+    y: h - 3 - ((v - min) / span) * (h - 6)
+  }));
+  let lineD = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const cx = (pts[i].x + pts[i + 1].x) / 2;
+    lineD += ` C ${cx} ${pts[i].y}, ${cx} ${pts[i + 1].y}, ${pts[i + 1].x} ${pts[i + 1].y}`;
+  }
+  const areaD = `${lineD} L ${w} ${h} L 0 ${h} Z`;
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-24 h-8 overflow-visible shrink-0" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaD} fill={`url(#${id})`} />
+      <path d={lineD} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
-}
+};
 
-function resolveOrderCost(order: Order, landingPages: LandingPage[]): { cost: number; matched: boolean } {
-  const pageId = order.landingPageId || order.items[0]?.productId;
-  const page = landingPages.find(p => p.id === pageId);
-  if (!page || !page.offers || page.offers.length === 0) {
-    return { cost: 0, matched: false };
-  }
-
-  const itemPid = order.items[0]?.productId;
-  const bundleText = (order.bundleLabel || order.items[0]?.variantText || '').trim();
-  const qtyMatch = bundleText.match(/الكمية:\s*(\d+)/);
-  const parsedQty = qtyMatch ? parseInt(qtyMatch[1], 10) : 0;
-
-  const sortedOffers = [...page.offers].sort((a, b) => (b.title?.length || 0) - (a.title?.length || 0));
-
-  const matchedOffer =
-    page.offers.find(o => o.id === itemPid) ||
-    sortedOffers.find(o => o.title && bundleText && bundleText.includes(o.title)) ||
-    page.offers.find(o => o.price === order.subtotal) ||
-    (parsedQty > 0 ? page.offers.find(o => o.quantity === parsedQty) : undefined);
-
-  if (matchedOffer && matchedOffer.costPrice !== undefined && matchedOffer.costPrice > 0) {
-    return { cost: matchedOffer.costPrice, matched: true };
-  }
-
-  return { cost: 0, matched: false };
-}
-
-function computeCohortStats(subset: Order[], landingPages: LandingPage[]): CohortStats {
-  const total = subset.length;
-  const confirmedList = subset.filter(everConfirmedOrder);
-  const deliveredList = subset.filter(o => o.status === 'delivered');
-  const retourList = subset.filter(
-    o =>
-      o.status === 'cancelled' &&
-      (o.statusHistory || []).some(h => h.status === 'confirmed' || h.status === 'shipping')
+const TrendBadge: React.FC<{ delta: number | null; invert?: boolean }> = ({
+  delta,
+  invert = false
+}) => {
+  if (delta === null) return null;
+  const isPositive = invert ? delta <= 0 : delta >= 0;
+  const rounded = Math.round(Math.abs(delta) * 10) / 10;
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums ${
+        isPositive
+          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+      }`}
+    >
+      {delta >= 0 ? (
+        <ArrowUpRight className="w-3 h-3" />
+      ) : (
+        <ArrowDownRight className="w-3 h-3" />
+      )}
+      {rounded}%
+    </span>
   );
-  const cancelledPreConfirmList = subset.filter(
-    o =>
-      o.status === 'cancelled' &&
-      !(o.statusHistory || []).some(h => h.status === 'confirmed' || h.status === 'shipping')
-  );
-
-  const newCount = subset.filter(o => o.status === 'new').length;
-  const confirmedWaitingCount = subset.filter(o => o.status === 'confirmed').length;
-  const shippingCount = subset.filter(o => o.status === 'shipping').length;
-
-  const confirmedTotal = confirmedList.length;
-  const deliveredCount = deliveredList.length;
-  const retourCount = retourList.length;
-  const cancelledPreConfirmCount = cancelledPreConfirmList.length;
-
-  const confirmationRate = total > 0 ? (confirmedTotal / total) * 100 : 0;
-  const deliveryRate = confirmedTotal > 0 ? (deliveredCount / confirmedTotal) * 100 : 0;
-  const retourRate = confirmedTotal > 0 ? (retourCount / confirmedTotal) * 100 : 0;
-
-  const productRevenue = deliveredList.reduce((sum, o) => sum + (o.subtotal || 0), 0);
-  const totalCodCollected = deliveredList.reduce((sum, o) => sum + (o.total || 0), 0);
-
-  let cogs = 0;
-  let missingCostDeliveredCount = 0;
-  for (const ord of deliveredList) {
-    const resolved = resolveOrderCost(ord, landingPages);
-    cogs += resolved.cost;
-    if (!resolved.matched) {
-      missingCostDeliveredCount += 1;
-    }
-  }
-
-  return {
-    total,
-    newCount,
-    confirmedWaitingCount,
-    shippingCount,
-    confirmedTotal,
-    deliveredCount,
-    retourCount,
-    cancelledPreConfirmCount,
-    confirmationRate,
-    deliveryRate,
-    retourRate,
-    productRevenue,
-    totalCodCollected,
-    cogs,
-    missingCostDeliveredCount
-  };
-}
-
-function formatPct(value: number): string {
-  if (!Number.isFinite(value)) return '0%';
-  return `${Math.round(value * 10) / 10}%`;
-}
+};
 
 export const OverviewTab: React.FC<Props> = ({
+  store,
   orders,
   landingPages,
+  abandonedOrders = [],
+  customerReviews = [],
   apiConfig,
   onSaveAdSpend,
   onSelectOrder,
   onGoToPages,
+  onGoToOrders,
+  onGoToAbandoned,
+  onGoToReviews,
+  onGoToCustomers,
+  onQuickUpdateOrderStatus,
   onRestockPage
 }) => {
   const [period, setPeriod] = useState<PeriodFilter>('all');
-  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('wilayas');
-  const [wilayaSort, setWilayaSort] = useState<WilayaSortKey>('profit');
-  const [pageSort, setPageSort] = useState<PageSortKey>('profit');
+  const [selectedPageFilterId, setSelectedPageFilterId] = useState<string>('all');
+  const [recentStatusFilter, setRecentStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [quickBusyOrderId, setQuickBusyOrderId] = useState<string | null>(null);
 
-  const [draftGeneralAdSpend, setDraftGeneralAdSpend] = useState<number>(apiConfig?.adSpendTotal ?? 0);
+  const [draftGeneralAdSpend, setDraftGeneralAdSpend] = useState<number>(
+    apiConfig?.adSpendTotal ?? 0
+  );
   const [draftPageAdSpend, setDraftPageAdSpend] = useState<Record<string, number>>(
     apiConfig?.adSpendByPage ?? {}
   );
@@ -197,24 +222,20 @@ export const OverviewTab: React.FC<Props> = ({
     setDraftReturnCost(apiConfig?.returnShippingCostDzd ?? 350);
   }, [apiConfig?.adSpendTotal, apiConfig?.adSpendByPage, apiConfig?.returnShippingCostDzd]);
 
-  const filteredOrders = useMemo(() => {
-    if (period === 'all') return orders;
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    let cutoff = 0;
-    if (period === 'today') {
-      cutoff = startOfToday;
-    } else if (period === '7d') {
-      cutoff = now.getTime() - 7 * 86400000;
-    } else if (period === '30d') {
-      cutoff = now.getTime() - 30 * 86400000;
-    }
-    return orders.filter(o => new Date(o.createdAt).getTime() >= cutoff);
-  }, [orders, period]);
+  // Scoped Orders (Current vs Previous Matching Period)
+  const { current: filteredOrders, previous: previousOrders } = useMemo(
+    () => filterOrdersByScope(orders, period, selectedPageFilterId),
+    [orders, period, selectedPageFilterId]
+  );
 
   const storeStats = useMemo(
     () => computeCohortStats(filteredOrders, landingPages),
     [filteredOrders, landingPages]
+  );
+
+  const prevStats = useMemo(
+    () => (period === 'all' ? null : computeCohortStats(previousOrders, landingPages)),
+    [period, previousOrders, landingPages]
   );
 
   const allocatedPageSpend = useMemo(
@@ -225,13 +246,146 @@ export const OverviewTab: React.FC<Props> = ({
 
   const returnCostPerParcel = Math.max(0, Number(draftReturnCost) || 0);
   const totalRetourLoss = storeStats.retourCount * returnCostPerParcel;
-  const totalAdSpend = Math.max(0, Number(draftGeneralAdSpend) || 0) + allocatedPageSpend;
+  const totalAdSpend =
+    selectedPageFilterId === 'all'
+      ? Math.max(0, Number(draftGeneralAdSpend) || 0) + allocatedPageSpend
+      : Math.max(0, Number(draftPageAdSpend[selectedPageFilterId]) || 0);
+
   const netProfit = storeStats.productRevenue - storeStats.cogs - totalAdSpend - totalRetourLoss;
   const netMarginPct =
     storeStats.productRevenue > 0 ? (netProfit / storeStats.productRevenue) * 100 : 0;
   const totalInvestment = storeStats.cogs + totalAdSpend + totalRetourLoss;
   const roiPct = totalInvestment > 0 ? (netProfit / totalInvestment) * 100 : 0;
   const roas = totalAdSpend > 0 ? storeStats.productRevenue / totalAdSpend : 0;
+
+  // Previous period deltas
+  const revenueDelta = prevStats
+    ? computeDeltaPct(storeStats.productRevenue, prevStats.productRevenue)
+    : null;
+  const prevNetProfit = prevStats
+    ? prevStats.productRevenue - prevStats.cogs - prevStats.retourCount * returnCostPerParcel
+    : null;
+  const profitDelta =
+    prevNetProfit !== null
+      ? computeDeltaPct(storeStats.productRevenue - storeStats.cogs - totalRetourLoss, prevNetProfit)
+      : null;
+  const deliveryDelta =
+    prevStats && prevStats.confirmedTotal > 0
+      ? Math.round((storeStats.deliveryRate - prevStats.deliveryRate) * 10) / 10
+      : null;
+
+  // Realistic Cashflow Forecast (weighted by actual store confirmation & delivery rates)
+  const expectedCashFromPipeline = useMemo(() => {
+    const effDelivery =
+      storeStats.confirmedTotal >= 2 ? storeStats.deliveryRate / 100 : 0.72;
+    const effConfirm =
+      storeStats.total >= 2 ? storeStats.confirmationRate / 100 : 0.65;
+    const newPendingVal = filteredOrders
+      .filter(o => o.status === 'new')
+      .reduce((s, o) => s + (o.subtotal || 0), 0);
+    const inTransitVal = storeStats.shippingPipelineValue;
+    return Math.round(inTransitVal * effDelivery + newPendingVal * effConfirm * effDelivery);
+  }, [filteredOrders, storeStats]);
+
+  // Health Score
+  const healthResult = useMemo(
+    () =>
+      computeStoreHealthScore({
+        stats: storeStats,
+        netMarginPct,
+        totalAdSpend
+      }),
+    [storeStats, netMarginPct, totalAdSpend]
+  );
+
+  // Time Series for main chart & sparklines
+  const timeSeries = useMemo(() => {
+    const daysSpan = period === 'today' ? 1 : period === '7d' ? 7 : period === '30d' ? 30 : 14;
+    return buildTimeSeries({
+      orders,
+      period,
+      pageFilterId: selectedPageFilterId,
+      landingPages,
+      returnCostPerParcel,
+      dailyAdSpendEstimate: totalAdSpend / daysSpan
+    });
+  }, [orders, period, selectedPageFilterId, landingPages, returnCostPerParcel, totalAdSpend]);
+
+  const revenueSpark = useMemo(() => timeSeries.map(p => p.deliveredRevenue), [timeSeries]);
+  const profitSpark = useMemo(() => timeSeries.map(p => p.estimatedProfit), [timeSeries]);
+
+  // Insights Studio data
+  const deliverySplit = useMemo(() => computeDeliveryModeSplit(filteredOrders), [filteredOrders]);
+  const hourlyActivity = useMemo(() => buildHourlyActivity(filteredOrders), [filteredOrders]);
+  const repeatMetrics = useMemo(() => computeRepeatCustomerRate(filteredOrders), [filteredOrders]);
+
+  // Breakdown Explorer data
+  const { wilayaRows, regionRows } = useMemo(
+    () =>
+      buildWilayaAnalytics({
+        orders: filteredOrders,
+        landingPages,
+        returnCostPerParcel
+      }),
+    [filteredOrders, landingPages, returnCostPerParcel]
+  );
+
+  const pageRows = useMemo(
+    () =>
+      buildPageAnalytics({
+        orders: filteredOrders,
+        landingPages,
+        draftPageAdSpend,
+        returnCostPerParcel
+      }),
+    [filteredOrders, landingPages, draftPageAdSpend, returnCostPerParcel]
+  );
+
+  const callCenterRows = useMemo(
+    () => buildCallCenterAnalytics(filteredOrders, apiConfig),
+    [filteredOrders, apiConfig]
+  );
+
+  // Stock Alerts
+  const lowStockPages = useMemo(() => landingPages.filter(p => p.stock <= 5), [landingPages]);
+  const lowVariantAlerts = useMemo(
+    () => collectLowVariantStockAlerts(landingPages, 3),
+    [landingPages]
+  );
+
+  const highRetourWilayasCount = useMemo(
+    () => wilayaRows.filter(w => w.adAdvice === 'exclude').length,
+    [wilayaRows]
+  );
+
+  const priorityActions = useMemo(
+    () =>
+      buildPriorityActions({
+        stats: storeStats,
+        abandonedOrders,
+        customerReviews,
+        lowStockCount: lowStockPages.length,
+        lowVariantCount: lowVariantAlerts.length,
+        highRetourWilayasCount
+      }),
+    [
+      storeStats,
+      abandonedOrders,
+      customerReviews,
+      lowStockPages.length,
+      lowVariantAlerts.length,
+      highRetourWilayasCount
+    ]
+  );
+
+  // Recent Orders filtered by inline pill
+  const recentOrdersList = useMemo(() => {
+    const base =
+      recentStatusFilter === 'all'
+        ? filteredOrders
+        : filteredOrders.filter(o => o.status === recentStatusFilter);
+    return base.slice(0, 7);
+  }, [filteredOrders, recentStatusFilter]);
 
   const hasUnsavedAdSpend =
     Math.max(0, Number(draftGeneralAdSpend) || 0) !== (apiConfig?.adSpendTotal ?? 0) ||
@@ -252,176 +406,29 @@ export const OverviewTab: React.FC<Props> = ({
     }
   };
 
-  // Breakdown by Landing Page
-  const pageRows = useMemo(() => {
-    const knownIds = new Set(landingPages.map(p => p.id));
-    const rows = landingPages.map(page => {
-      const pageOrders = filteredOrders.filter(
-        o => o.landingPageId === page.id || o.items[0]?.productId === page.id
-      );
-      const stats = computeCohortStats(pageOrders, landingPages);
-      const pageAds = Math.max(0, Number(draftPageAdSpend[page.id]) || 0);
-      const retourLoss = stats.retourCount * returnCostPerParcel;
-      const pageProfit = stats.productRevenue - stats.cogs - pageAds - retourLoss;
-      return {
-        id: page.id,
-        title: page.title || page.slug,
-        image: page.mainImage,
-        isPublished: page.isPublished,
-        stats,
-        pageAds,
-        retourLoss,
-        netProfit: pageProfit
-      };
-    });
-
-    const unlinkedOrders = filteredOrders.filter(o => {
-      const pid = o.landingPageId || o.items[0]?.productId;
-      return !pid || !knownIds.has(pid);
-    });
-    if (unlinkedOrders.length > 0) {
-      const stats = computeCohortStats(unlinkedOrders, landingPages);
-      const retourLoss = stats.retourCount * returnCostPerParcel;
-      rows.push({
-        id: '__unlinked__',
-        title: 'طلبات أخرى / غير مرتبطة بصفحة',
-        image: '',
-        isPublished: true,
-        stats,
-        pageAds: 0,
-        retourLoss,
-        netProfit: stats.productRevenue - stats.cogs - retourLoss
-      });
+  const handlePriorityAction = (target: string) => {
+    if (target === 'orders' && onGoToOrders) return onGoToOrders();
+    if (target === 'abandoned' && onGoToAbandoned) return onGoToAbandoned();
+    if (target === 'reviews' && onGoToReviews) return onGoToReviews();
+    if (target === 'pages') return onGoToPages();
+    if (target === 'wilayas') {
+      document.getElementById('overview-wilaya-explorer')?.scrollIntoView({ behavior: 'smooth' });
+      return;
     }
-
-    return rows.sort((a, b) => {
-      if (pageSort === 'profit') return b.netProfit - a.netProfit;
-      if (pageSort === 'retour') {
-        return b.stats.retourRate - a.stats.retourRate || b.stats.retourCount - a.stats.retourCount;
-      }
-      if (pageSort === 'revenue') return b.stats.productRevenue - a.stats.productRevenue;
-      return b.stats.total - a.stats.total;
-    });
-  }, [filteredOrders, landingPages, draftPageAdSpend, returnCostPerParcel, pageSort]);
-
-  // Breakdown by Wilaya (with Return Loss & Net Profit)
-  const wilayaRows = useMemo(() => {
-    const byWilaya = new Map<string, { code: string; name: string; orders: Order[] }>();
-    for (const ord of filteredOrders) {
-      const wId = ord.wilayaId || ord.wilayaName || 'unknown';
-      const meta = ALGERIA_WILAYAS.find(w => w.id === ord.wilayaId || w.nameAr === ord.wilayaName);
-      const existing = byWilaya.get(wId);
-      if (existing) {
-        existing.orders.push(ord);
-      } else {
-        byWilaya.set(wId, {
-          code: meta?.code || ord.wilayaId || '—',
-          name: meta?.nameAr || ord.wilayaName || 'غير محددة',
-          orders: [ord]
-        });
-      }
+    if (target === 'stock') {
+      document.getElementById('overview-inventory-radar')?.scrollIntoView({ behavior: 'smooth' });
     }
+  };
 
-    const list = Array.from(byWilaya.entries()).map(([id, entry]) => {
-      const stats = computeCohortStats(entry.orders, landingPages);
-      const retourLoss = stats.retourCount * returnCostPerParcel;
-      const wilayaNetProfit = stats.productRevenue - stats.cogs - retourLoss;
-      const adAdvice: 'exclude' | 'watch' | 'scale' | 'neutral' =
-        stats.confirmedTotal >= 2 && stats.retourRate >= 25
-          ? 'exclude'
-          : stats.confirmedTotal >= 2 && stats.retourRate >= 15
-            ? 'watch'
-            : wilayaNetProfit > 0 && stats.deliveryRate >= 65
-              ? 'scale'
-              : 'neutral';
-      return {
-        id,
-        code: entry.code,
-        name: entry.name,
-        stats,
-        retourLoss,
-        netProfit: wilayaNetProfit,
-        adAdvice
-      };
-    });
-
-    return list.sort((a, b) => {
-      if (wilayaSort === 'profit') return b.netProfit - a.netProfit;
-      if (wilayaSort === 'retour') {
-        return b.stats.retourRate - a.stats.retourRate || b.stats.retourCount - a.stats.retourCount;
-      }
-      if (wilayaSort === 'delivery') {
-        return b.stats.deliveryRate - a.stats.deliveryRate || b.stats.deliveredCount - a.stats.deliveredCount;
-      }
-      if (wilayaSort === 'revenue') {
-        return b.stats.productRevenue - a.stats.productRevenue;
-      }
-      return b.stats.total - a.stats.total;
-    });
-  }, [filteredOrders, landingPages, wilayaSort, returnCostPerParcel]);
-
-  const topProfitWilayas = useMemo(
-    () =>
-      [...wilayaRows]
-        .filter(w => w.netProfit > 0)
-        .sort((a, b) => b.netProfit - a.netProfit)
-        .slice(0, 3),
-    [wilayaRows]
-  );
-
-  const highRetourWilayas = useMemo(
-    () =>
-      [...wilayaRows]
-        .filter(w => w.stats.retourRate >= 25 && w.stats.confirmedTotal >= 2)
-        .sort((a, b) => b.stats.retourRate - a.stats.retourRate || b.retourLoss - a.retourLoss)
-        .slice(0, 4),
-    [wilayaRows]
-  );
-
-  const topProfitPage = useMemo(
-    () => [...pageRows].filter(p => p.stats.total > 0).sort((a, b) => b.netProfit - a.netProfit)[0],
-    [pageRows]
-  );
-
-  const highestRetourPage = useMemo(
-    () =>
-      [...pageRows]
-        .filter(p => p.stats.confirmedTotal >= 2 && p.stats.retourRate > 0)
-        .sort((a, b) => b.stats.retourRate - a.stats.retourRate)[0],
-    [pageRows]
-  );
-
-  const newOrders = filteredOrders.filter(o => o.status === 'new');
-  const shippingOrders = filteredOrders.filter(o => o.status === 'shipping');
-  const lowStockPages = landingPages.filter(p => p.stock <= 5);
-  const lowVariantAlerts = useMemo(
-    () => collectLowVariantStockAlerts(landingPages, 3),
-    [landingPages]
-  );
-
-  const daysOfWeek = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-  const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  const salesByDay = new Map<string, number>();
-  orders
-    .filter(o => o.status !== 'cancelled')
-    .forEach(o => {
-      const k = dayKey(new Date(o.createdAt));
-      salesByDay.set(k, (salesByDay.get(k) || 0) + o.subtotal);
-    });
-  const last7DaysData = Array.from({ length: 7 }).map((_, i) => {
-    const date = new Date();
-    date.setDate(date.getDate() - (6 - i));
-    return {
-      dayName: daysOfWeek[date.getDay()],
-      amount: salesByDay.get(dayKey(date)) || 0,
-      isToday: i === 6
-    };
-  });
-
-  const maxDailyAmount = Math.max(...last7DaysData.map(d => d.amount), 1);
-  const pendingValue = filteredOrders
-    .filter(o => o.status === 'new' || o.status === 'confirmed' || o.status === 'shipping')
-    .reduce((sum, o) => sum + o.subtotal, 0);
+  const handleQuickConfirm = async (order: Order) => {
+    if (!onQuickUpdateOrderStatus) return;
+    setQuickBusyOrderId(order.id);
+    try {
+      await onQuickUpdateOrderStatus(order.id, 'confirmed', 'تأكيد سريع من لوحة نظرة عامة');
+    } finally {
+      setQuickBusyOrderId(null);
+    }
+  };
 
   const handleConfirmRestock = () => {
     if (restockModalPage && restockAmount > 0) {
@@ -430,869 +437,621 @@ export const OverviewTab: React.FC<Props> = ({
     }
   };
 
+  const selectedPageObj =
+    selectedPageFilterId === 'all'
+      ? null
+      : landingPages.find(p => p.id === selectedPageFilterId) || null;
+
   return (
     <div className="space-y-6">
-      {/* Period Filter Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-        <div>
-          <h2 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-            <span>لوحة الأرباح الحقيقية ونسب التأكيد والتوصيل</span>
-          </h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            تحليل صافي الربح بعد خصم تكلفة البضاعة ومصاريف الإعلانات + تتبع نسب التأكيد، التوصيل والمرتجع
-          </p>
-        </div>
-        <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-          {(
-            [
-              { id: 'all', label: 'كل الفترات' },
-              { id: '30d', label: '30 يوماً' },
-              { id: '7d', label: '7 أيام' },
-              { id: 'today', label: 'اليوم' }
-            ] as const
-          ).map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setPeriod(opt.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                period === opt.id
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Primary Financial & Funnel KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* 1. Real Net Profit */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              الربح الصافي الحقيقي
-            </span>
-            <div
-              className={`w-8 h-8 rounded-lg flex items-center justify-center ${
-                netProfit >= 0
-                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              <Wallet className="w-4 h-4" />
-            </div>
-          </div>
-          <div
-            className={`text-2xl font-black tabular-nums ${
-              netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatDZD(netProfit)}
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-semibold tabular-nums">
-            <span className="text-slate-600 dark:text-slate-300">
-              هامش صافي: {formatPct(netMarginPct)}
-            </span>
-            {totalAdSpend > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
-                ROAS: {roas.toFixed(2)}x
-              </span>
-            )}
-            {totalInvestment > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                ROI: {formatPct(roiPct)}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 2. Product Revenue & COD */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              إيراد المنتجات المحصلة
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums">
-            {formatDZD(storeStats.productRevenue)}
-          </div>
-          <div className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <div className="flex items-center justify-between">
-              <span>إجمالي COD (مع التوصيل):</span>
-              <span className="font-bold text-slate-700 dark:text-slate-300">
-                {formatDZD(storeStats.totalCodCollected)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>تكلفة البضاعة (COGS):</span>
-              <span className="font-bold text-rose-600 dark:text-rose-400">
-                -{formatDZD(storeStats.cogs)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. Confirmation & Delivery Funnel Rates */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              نسب التأكيد والتوصيل والمرتجع
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Percent className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30">
-              <div className="text-[10px] font-bold text-blue-700 dark:text-blue-300">التأكيد</div>
-              <div className="text-base font-black text-blue-700 dark:text-blue-300 tabular-nums">
-                {formatPct(storeStats.confirmationRate)}
-              </div>
-            </div>
-            <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30">
-              <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">التوصيل</div>
-              <div className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
-                {formatPct(storeStats.deliveryRate)}
-              </div>
-            </div>
-            <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/30">
-              <div className="text-[10px] font-bold text-rose-700 dark:text-rose-300">المرتجع</div>
-              <div className="text-base font-black text-rose-600 dark:text-rose-400 tabular-nums">
-                {formatPct(storeStats.retourRate)}
-              </div>
-            </div>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            {storeStats.confirmedTotal} مؤكد من {storeStats.total} · {storeStats.deliveredCount} مسلّم · {storeStats.retourCount} مرتجع
-          </div>
-        </div>
-
-        {/* 4. Pipeline & Pending */}
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-              الطلبات النشطة وقيد التحصيل
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-black text-amber-600 dark:text-amber-400 tabular-nums">
-            {newOrders.length} قيد التأكيد
-          </div>
-          <div className="mt-2 space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>قيد التحصيل: {formatDZD(pendingValue)}</span>
-            </div>
-            <div>
-              {shippingOrders.length} في التوصيل · {storeStats.cancelledPreConfirmCount} ملغي قبل التأكيد
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Ad Spend & Profit Equation Card */}
-      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+      {/* BAND 1: EXECUTIVE COMMAND BAR */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <Megaphone className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                مصاريف الإعلانات وتكلفة المرتجع ومعادلة صافي الربح
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                الربح الصافي = المبيعات ({formatDZD(storeStats.productRevenue)}) − تكلفة السلع ({formatDZD(storeStats.cogs)}) − الإعلانات ({formatDZD(totalAdSpend)}) − خسارة المرتجعات ({formatDZD(totalRetourLoss)})
-              </p>
-            </div>
-          </div>
-
-          {onSaveAdSpend && (
-            <button
-              type="button"
-              onClick={handleSaveAdSpendClick}
-              disabled={isSavingAdSpend || !hasUnsavedAdSpend}
-              className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                hasUnsavedAdSpend
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-default'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>
-                {isSavingAdSpend
-                  ? 'جارٍ الحفظ...'
-                  : hasUnsavedAdSpend
-                    ? 'حفظ المصاريف وتكلفة المرتجع'
-                    : 'محفوظ'}
-              </span>
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
           <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              {allocatedPageSpend > 0
-                ? 'إعلانات عامة إضافية (دج)'
-                : 'إجمالي مصاريف الإعلانات (دج)'}
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={draftGeneralAdSpend}
-              onChange={e => setDraftGeneralAdSpend(Math.max(0, Number(e.target.value) || 0))}
-              placeholder="مثال: 15000"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono font-bold text-slate-900 dark:text-white"
-            />
+            <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span>مركز قيادة {store.name}</span>
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              تحليل تفاعلي لصافي الربح، قمع التحويل، أداء الولايات الـ58، ومحاكاة قرارات التوسّع
+            </p>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
-              تكلفة الشحن الخاسرة لكل مرتجع (دج)
-            </label>
-            <input
-              type="number"
-              min="0"
-              value={draftReturnCost}
-              onChange={e => setDraftReturnCost(Math.max(0, Number(e.target.value) || 0))}
-              placeholder="350"
-              className="w-full px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 text-sm font-mono font-bold text-rose-700 dark:text-rose-300"
-            />
-          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Product Scope Filter */}
+            {landingPages.length > 0 && (
+              <div className="relative flex items-center">
+                <Filter className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+                <select
+                  value={selectedPageFilterId}
+                  onChange={e => setSelectedPageFilterId(e.target.value)}
+                  aria-label="تصفية حسب المنتج"
+                  className="pr-8 pl-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 max-w-[190px] cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                >
+                  <option value="all">جميع المنتجات ({landingPages.length})</option>
+                  {landingPages.map(lp => (
+                    <option key={lp.id} value={lp.id}>
+                      {lp.title || lp.slug}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/60 text-xs space-y-1 tabular-nums">
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-              <span>إجمالي الإعلانات المخصوم:</span>
-              <span className="font-bold font-mono text-indigo-600 dark:text-indigo-400">
-                {formatDZD(totalAdSpend)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-              <span>خسارة المرتجعات ({storeStats.retourCount} طرد):</span>
-              <span className="font-bold font-mono text-rose-600 dark:text-rose-400">
-                -{formatDZD(totalRetourLoss)}
-              </span>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50 text-xs space-y-1 tabular-nums">
-            <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-              <span>تكلفة الطلب المسلّم (CPA):</span>
-              <span className="font-bold font-mono">
-                {storeStats.deliveredCount > 0 && totalAdSpend > 0
-                  ? formatDZD(Math.round(totalAdSpend / storeStats.deliveredCount))
-                  : '—'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-              <span>تكلفة الطلب الوارد:</span>
-              <span className="font-bold font-mono">
-                {storeStats.total > 0 && totalAdSpend > 0
-                  ? formatDZD(Math.round(totalAdSpend / storeStats.total))
-                  : '—'}
-              </span>
+            {/* Period Filter */}
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+              {(
+                [
+                  { id: 'all', label: 'كل الفترات' },
+                  { id: '30d', label: '30 يوماً' },
+                  { id: '7d', label: '7 أيام' },
+                  { id: 'today', label: 'اليوم' }
+                ] as const
+              ).map(opt => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriod(opt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    period === opt.id
+                      ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
-        {storeStats.missingCostDeliveredCount > 0 && (
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-800 dark:text-amber-300">
-            <div className="flex items-center gap-2">
-              <Info className="w-4 h-4 shrink-0" />
-              <span>
-                يوجد <strong>{storeStats.missingCostDeliveredCount}</strong> طلب مسلّم لباقات بدون «سعر التكلفة». أضف سعر تكلفة كل باقة في صفحة الهبوط لتحصل على ربح صافي دقيق 100%.
-              </span>
-            </div>
+        {/* Active Product Filter Pill */}
+        {selectedPageObj && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-900/60 text-xs">
+            <span className="font-bold text-emerald-800 dark:text-emerald-200">
+              عرض مخصص للمنتج: <span className="font-black">{selectedPageObj.title}</span>
+            </span>
             <button
               type="button"
-              onClick={onGoToPages}
-              className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold text-[11px] cursor-pointer"
+              onClick={() => setSelectedPageFilterId('all')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 text-[11px] font-bold hover:text-rose-600 cursor-pointer"
             >
-              تعديل الأسعار والتكلفة
+              <X className="w-3 h-3" />
+              <span>عرض المتجر بالكامل</span>
             </button>
           </div>
         )}
-      </div>
 
-      {/* Funnel Visual Progress Strip */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-blue-600" />
-              <span>نسبة التأكيد (Confirmation Rate)</span>
-            </span>
-            <span className="font-black text-blue-600 tabular-nums">
-              {formatPct(storeStats.confirmationRate)}
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, storeStats.confirmationRate))}%` }}
-            />
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            {storeStats.confirmedTotal} طلب مؤكد من إجمالي {storeStats.total} طلب
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Truck className="w-4 h-4 text-emerald-600" />
-              <span>نسبة التوصيل (Delivery Rate)</span>
-            </span>
-            <span className="font-black text-emerald-600 tabular-nums">
-              {formatPct(storeStats.deliveryRate)}
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, storeStats.deliveryRate))}%` }}
-            />
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            {storeStats.deliveredCount} مسلّم بنجاح من أصل {storeStats.confirmedTotal} طلب مؤكد
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <RotateCcw className="w-4 h-4 text-rose-600" />
-              <span>نسبة المرتجع (Retour %)</span>
-            </span>
-            <span className="font-black text-rose-600 tabular-nums">
-              {formatPct(storeStats.retourRate)}
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-rose-600 rounded-full transition-all duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, storeStats.retourRate))}%` }}
-            />
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-            {storeStats.retourCount} مرتجع بعد التأكيد/الشحن · {storeStats.cancelledPreConfirmCount} إلغاء قبل التأكيد
-          </div>
-        </div>
-      </div>
-
-      {/* Actionable Ad Spend & Return Intelligence Strip */}
-      {(topProfitWilayas.length > 0 || highRetourWilayas.length > 0 || topProfitPage) && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-900/60 shadow-sm space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-black text-emerald-700 dark:text-emerald-400">
-              <Award className="w-4 h-4 shrink-0" />
-              <span>أكثر الولايات ربحاً (يُنصح بزيادة الميزانية)</span>
-            </div>
-            {topProfitWilayas.length === 0 ? (
-              <p className="text-[11px] text-slate-400">بانتظار طلبات مسلّمة لحساب صافي الربح لكل ولاية</p>
-            ) : (
-              <div className="space-y-1.5">
-                {topProfitWilayas.map(w => (
-                  <div
-                    key={w.id}
-                    className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
-                  >
-                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                      ({w.code}) {w.name}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                      <span className="text-[10px] text-slate-500">
-                        توصيل {formatPct(w.stats.deliveryRate)}
-                      </span>
-                      <span className="font-black text-emerald-600 dark:text-emerald-400">
-                        {formatDZD(w.netProfit)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-rose-200/80 dark:border-rose-900/60 shadow-sm space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-black text-rose-700 dark:text-rose-400">
-              <Ban className="w-4 h-4 shrink-0" />
-              <span>ولايات مرتفعة المرتجع (استبعدها من الإعلانات)</span>
-            </div>
-            {highRetourWilayas.length === 0 ? (
-              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                ممتاز — لا توجد حالياً ولايات تجاوز مرتجعها 25% في هذه الفترة
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {highRetourWilayas.map(w => (
-                  <div
-                    key={w.id}
-                    className="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 dark:border-slate-800 last:border-0"
-                  >
-                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                      ({w.code}) {w.name}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                      <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] font-black">
-                        مرتجع {formatPct(w.stats.retourRate)}
-                      </span>
-                      <span className="text-[11px] font-bold text-rose-600">
-                        -{formatDZD(w.retourLoss)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-white">
-              <Layers className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>ملخص ربحية المنتجات</span>
-            </div>
-            <div className="space-y-2 text-xs">
-              {topProfitPage && (
-                <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold">
-                      أعلى منتج ربحاً
-                    </div>
-                    <div className="font-bold text-slate-900 dark:text-white truncate">
-                      {topProfitPage.title}
-                    </div>
-                  </div>
-                  <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                    {formatDZD(topProfitPage.netProfit)}
-                  </span>
-                </div>
-              )}
-              {highestRetourPage ? (
-                <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[10px] text-rose-700 dark:text-rose-400 font-bold">
-                      أعلى منتج مرتجعاً
-                    </div>
-                    <div className="font-bold text-slate-900 dark:text-white truncate">
-                      {highestRetourPage.title}
-                    </div>
-                  </div>
-                  <span className="font-black text-rose-600 dark:text-rose-400 tabular-nums shrink-0">
-                    {formatPct(highestRetourPage.stats.retourRate)}
-                  </span>
-                </div>
-              ) : (
-                <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 text-[11px] text-slate-500">
-                  نسبة المرتجعات في منتجاتك مستقرة ضمن المعدل الطبيعي.
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Breakdown Analytics Tabs: Per Wilaya vs Per Product / Landing Page */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setBreakdownTab('wilayas')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                breakdownTab === 'wilayas'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5" />
-              <span>الأرباح والمرتجعات حسب الولاية ({wilayaRows.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBreakdownTab('pages')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                breakdownTab === 'pages'
-                  ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>الأرباح والمرتجعات حسب المنتج ({pageRows.length})</span>
-            </button>
-          </div>
-
-          {breakdownTab === 'wilayas' ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-500 font-semibold">ترتيب حسب:</span>
-              {(
-                [
-                  { id: 'profit', label: 'الأعلى ربحاً' },
-                  { id: 'retour', label: 'الأعلى مرتجعاً' },
-                  { id: 'orders', label: 'الأكثر طلباً' },
-                  { id: 'delivery', label: 'الأعلى توصيلاً' },
-                  { id: 'revenue', label: 'الأعلى مبيعاً' }
-                ] as const
-              ).map(s => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setWilayaSort(s.id)}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                    wilayaSort === s.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
+        {/* Action Priorities Strip */}
+        {priorityActions.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+            {priorityActions.slice(0, 3).map(item => {
+              const st = PRIORITY_TONE_STYLES[item.tone];
+              return (
+                <div
+                  key={item.id}
+                  className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2.5 ${st.wrap}`}
                 >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-slate-500 font-semibold">ترتيب حسب:</span>
-              {(
-                [
-                  { id: 'profit', label: 'الأعلى ربحاً' },
-                  { id: 'retour', label: 'الأعلى مرتجعاً' },
-                  { id: 'orders', label: 'الأكثر طلباً' },
-                  { id: 'revenue', label: 'الأعلى مبيعاً' }
-                ] as const
-              ).map(s => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setPageSort(s.id)}
-                  className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
-                    pageSort === s.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {breakdownTab === 'pages' ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="pb-3 font-semibold">صفحة الهبوط / المنتج</th>
-                  <th className="pb-3 font-semibold">الطلبات</th>
-                  <th className="pb-3 font-semibold">التأكيد %</th>
-                  <th className="pb-3 font-semibold">التوصيل %</th>
-                  <th className="pb-3 font-semibold">المرتجع %</th>
-                  <th className="pb-3 font-semibold">خسارة المرتجع</th>
-                  <th className="pb-3 font-semibold">الإيراد (مسلّم)</th>
-                  <th className="pb-3 font-semibold">تكلفة البضاعة</th>
-                  <th className="pb-3 font-semibold">مصاريف الإعلان (دج)</th>
-                  <th className="pb-3 font-semibold text-left">الربح الصافي</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {pageRows.map(row => (
-                  <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-2.5">
-                        {row.image ? (
-                          <img
-                            src={row.image}
-                            alt={row.title}
-                            className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                            <ShoppingBag className="w-4 h-4 text-slate-400" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 dark:text-white truncate max-w-[180px]">
-                            {row.title}
-                          </div>
-                          <div className="text-[10px] text-slate-400 tabular-nums">
-                            {row.stats.deliveredCount} مسلّم · {row.stats.retourCount} مرتجع
-                          </div>
-                        </div>
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${st.dot}`} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-slate-900 dark:text-white truncate">
+                        {item.title}
                       </div>
-                    </td>
-                    <td className="py-3.5 font-bold tabular-nums">{row.stats.total}</td>
-                    <td className="py-3.5 font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                      {formatPct(row.stats.confirmationRate)}
-                    </td>
-                    <td className="py-3.5 font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {formatPct(row.stats.deliveryRate)}
-                    </td>
-                    <td className="py-3.5 tabular-nums">
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-bold ${
-                          row.stats.retourRate >= 25
-                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                            : row.stats.retourRate >= 15
-                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                              : 'text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {formatPct(row.stats.retourRate)}
-                      </span>
-                    </td>
-                    <td className="py-3.5 text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                      {row.retourLoss > 0 ? `-${formatDZD(row.retourLoss)}` : '—'}
-                    </td>
-                    <td className="py-3.5 font-bold tabular-nums">{formatDZD(row.stats.productRevenue)}</td>
-                    <td className="py-3.5 text-slate-600 dark:text-slate-300 font-semibold tabular-nums">
-                      {formatDZD(row.stats.cogs)}
-                    </td>
-                    <td className="py-3.5">
-                      {row.id !== '__unlinked__' ? (
-                        <input
-                          type="number"
-                          min="0"
-                          value={draftPageAdSpend[row.id] ?? ''}
-                          onChange={e => {
-                            const val = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0);
-                            setDraftPageAdSpend(prev => ({ ...prev, [row.id]: val }));
-                          }}
-                          placeholder="0"
-                          className="w-24 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono font-bold"
-                        />
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-3.5 font-black text-left tabular-nums ${
-                        row.netProfit >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {formatDZD(row.netProfit)}
-                    </td>
-                  </tr>
-                ))}
-                {pageRows.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className="py-8 text-center text-slate-400">
-                      لا توجد صفحات هبوط أو طلبات في هذه الفترة
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                      <div className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                        {item.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handlePriorityAction(item.target)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 transition-colors cursor-pointer ${st.btn}`}
+                  >
+                    {item.actionLabel}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-right text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                  <th className="pb-3 font-semibold">الولاية</th>
-                  <th className="pb-3 font-semibold">الطلبات (مؤكد / مسلّم / مرتجع)</th>
-                  <th className="pb-3 font-semibold">التأكيد %</th>
-                  <th className="pb-3 font-semibold">التوصيل %</th>
-                  <th className="pb-3 font-semibold">المرتجع %</th>
-                  <th className="pb-3 font-semibold">خسارة المرتجع</th>
-                  <th className="pb-3 font-semibold">المبيعات المحصلة</th>
-                  <th className="pb-3 font-semibold">توصية الإعلانات</th>
-                  <th className="pb-3 font-semibold text-left">صافي الربح</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {wilayaRows.map(w => (
-                  <tr
-                    key={w.id}
-                    className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
-                      w.adAdvice === 'exclude' ? 'bg-rose-50/30 dark:bg-rose-950/10' : ''
-                    }`}
-                  >
-                    <td className="py-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                      <span className="inline-block ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">
-                        {w.code}
-                      </span>
-                      {w.name}
-                    </td>
-                    <td className="py-3.5 tabular-nums">
-                      <span className="font-black text-slate-900 dark:text-white">{w.stats.total}</span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1.5">
-                        ({w.stats.confirmedTotal} مؤكد · {w.stats.deliveredCount} مسلّم · {w.stats.retourCount} مرتجع)
-                      </span>
-                    </td>
-                    <td className="py-3.5 font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                      {formatPct(w.stats.confirmationRate)}
-                    </td>
-                    <td className="py-3.5 font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {formatPct(w.stats.deliveryRate)}
-                    </td>
-                    <td className="py-3.5 tabular-nums">
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-bold ${
-                          w.stats.retourRate >= 25
-                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
-                            : w.stats.retourRate >= 15
-                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                              : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
-                        }`}
-                      >
-                        {formatPct(w.stats.retourRate)}
-                      </span>
-                    </td>
-                    <td className="py-3.5 font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                      {w.retourLoss > 0 ? `-${formatDZD(w.retourLoss)}` : '—'}
-                    </td>
-                    <td className="py-3.5 font-bold tabular-nums">
-                      {formatDZD(w.stats.productRevenue)}
-                    </td>
-                    <td className="py-3.5 whitespace-nowrap">
-                      {w.adAdvice === 'exclude' && (
-                        <span className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
-                          استبعاد من الإعلان
-                        </span>
-                      )}
-                      {w.adAdvice === 'watch' && (
-                        <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
-                          مراقبة المرتجع
-                        </span>
-                      )}
-                      {w.adAdvice === 'scale' && (
-                        <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                          رابحة · توسّع
-                        </span>
-                      )}
-                      {w.adAdvice === 'neutral' && (
-                        <span className="text-[10px] text-slate-400">مستقرة</span>
-                      )}
-                    </td>
-                    <td
-                      className={`py-3.5 font-black text-left tabular-nums ${
-                        w.netProfit >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {formatDZD(w.netProfit)}
-                    </td>
-                  </tr>
-                ))}
-                {wilayaRows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400">
-                      لا توجد طلبات مسجلة في هذه الفترة لعرض إحصائيات الولايات
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-900/50 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+            <CheckCircle className="w-4 h-4 shrink-0" />
+            <span>جميع المؤشرات التشغيلية مستقرة — لا توجد طلبات متأخرة أو تنبيهات مخزون حرجة.</span>
           </div>
         )}
       </div>
 
-      {/* 7-Day Chart + Low Stock */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-emerald-600" />
-                <span>حركة مبيعات المنتجات خلال آخر 7 أيام (دج)</span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                إجمالي قيمة طلبات صفحات الهبوط غير الملغاة (صافي البضاعة قبل الشحن)
-              </p>
+      {/* BAND 2: HERO INTELLIGENCE ROW (4 Upgraded KPIs + Store Health Gauge) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* KPI 1: Real Net Profit + Sparkline */}
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                الربح الصافي الحقيقي
+              </span>
+              <div className="flex items-center gap-1.5">
+                <TrendBadge delta={profitDelta} />
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center ${
+                    netProfit >= 0
+                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  <Wallet className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-end justify-between gap-2">
+              <div>
+                <div
+                  className={`text-2xl font-black tabular-nums tracking-tight ${
+                    netProfit >= 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {formatDZD(netProfit)}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  هامش صافي: <strong className="text-slate-800 dark:text-slate-200">{formatPct(netMarginPct)}</strong>
+                </div>
+              </div>
+              <MiniSparkline
+                values={profitSpark}
+                color={netProfit >= 0 ? '#10b981' : '#f43f5e'}
+                id="spark-profit"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px] font-bold tabular-nums">
+              {totalAdSpend > 0 ? (
+                <span className="px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300">
+                  ROAS: {roas.toFixed(2)}x
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500">
+                  أدخل الإعلانات لحساب ROAS
+                </span>
+              )}
+              {totalInvestment > 0 && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
+                  ROI: {formatPct(roiPct)}
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="pt-6 pb-2">
-            <div className="h-48 flex items-end justify-between gap-3 sm:gap-6 px-2">
-              {last7DaysData.map((day, idx) => {
-                const heightPercent = day.amount > 0 ? Math.max((day.amount / maxDailyAmount) * 100, 8) : 2;
-                return (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-2 group relative">
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-9 bg-slate-900 text-white text-[11px] py-1 px-2 rounded tabular-nums shadow-md pointer-events-none whitespace-nowrap z-10">
-                      {formatDZD(day.amount)}
-                    </div>
-                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-xl h-full flex items-end p-1">
-                      <div
-                        style={{ height: `${heightPercent}%` }}
-                        className={`w-full rounded-lg transition-all duration-500 ${
-                          day.isToday
-                            ? 'bg-gradient-to-t from-emerald-600 to-teal-400 shadow-lg'
-                            : 'bg-emerald-500/70 hover:bg-emerald-500'
-                        }`}
-                      />
-                    </div>
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                      {day.dayName}
-                    </span>
-                  </div>
-                );
-              })}
+          {/* KPI 2: Collected Revenue + Sparkline + AOV */}
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                إيراد المنتجات المحصلة
+              </span>
+              <div className="flex items-center gap-1.5">
+                <TrendBadge delta={revenueDelta} />
+                <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-end justify-between gap-2">
+              <div>
+                <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                  {formatDZD(storeStats.productRevenue)}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                  متوسط الطلب (AOV):{' '}
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {formatDZD(storeStats.aov)}
+                  </strong>
+                </div>
+              </div>
+              <MiniSparkline values={revenueSpark} color="#0ea5e9" id="spark-rev" />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>COD مع الشحن: {formatCompactDZD(storeStats.totalCodCollected)}</span>
+              <span className="font-bold text-rose-600 dark:text-rose-400">
+                بضاعة: -{formatCompactDZD(storeStats.cogs)}
+              </span>
+            </div>
+          </div>
+
+          {/* KPI 3: Funnel Rates & Proportional Bar */}
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                كفاءة التأكيد والتوصيل والمرتجع
+              </span>
+              <div className="flex items-center gap-1.5">
+                {deliveryDelta !== null && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black tabular-nums ${
+                      deliveryDelta >= 0
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    }`}
+                  >
+                    توصيل {deliveryDelta >= 0 ? `+${deliveryDelta}%` : `${deliveryDelta}%`}
+                  </span>
+                )}
+                <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                  <Percent className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2 rounded-xl bg-sky-50/75 dark:bg-sky-950/30">
+                <div className="text-[10px] font-bold text-sky-700 dark:text-sky-300">التأكيد</div>
+                <div className="text-base font-black text-sky-700 dark:text-sky-300 tabular-nums">
+                  {formatPct(storeStats.confirmationRate)}
+                </div>
+              </div>
+              <div className="p-2 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30">
+                <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                  التوصيل
+                </div>
+                <div className="text-base font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {formatPct(storeStats.deliveryRate)}
+                </div>
+              </div>
+              <div className="p-2 rounded-xl bg-rose-50/75 dark:bg-rose-950/30">
+                <div className="text-[10px] font-bold text-rose-700 dark:text-rose-300">المرتجع</div>
+                <div className="text-base font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                  {formatPct(storeStats.retourRate)}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums pt-2 border-t border-slate-100 dark:border-slate-800">
+              {storeStats.confirmedTotal} مؤكد من {storeStats.total} · {storeStats.deliveredCount}{' '}
+              مسلّم · {storeStats.retourCount} مرتجع
+            </div>
+          </div>
+
+          {/* KPI 4: Pipeline & Realistic Cashflow Forecast */}
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                السيولة المعلقة وتوقع التحصيل
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Clock className="w-4 h-4" />
+              </div>
+            </div>
+
+            <div>
+              <div className="text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                {formatDZD(storeStats.pendingPipelineValue)}
+              </div>
+              <div className="mt-1 flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>تحصيل متوقع فعلياً: ~{formatDZD(expectedCashFromPipeline)}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>
+                <strong className="text-amber-600 dark:text-amber-400">{storeStats.newCount}</strong>{' '}
+                جديد ·{' '}
+                <strong className="text-teal-600 dark:text-teal-400">
+                  {storeStats.shippingCount + storeStats.confirmedWaitingCount}
+                </strong>{' '}
+                قيد الشحن
+              </span>
+              {storeStats.fraudFlaggedCount > 0 && (
+                <span className="text-rose-600 dark:text-rose-400 font-bold inline-flex items-center gap-0.5">
+                  <ShieldAlert className="w-3 h-3" />
+                  {storeStats.fraudFlaggedCount} مشبوه
+                </span>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-4 p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+        {/* Store Health Score SVG Gauge */}
+        <div className="xl:col-span-4">
+          <HealthScoreCard health={healthResult} />
+        </div>
+      </div>
+
+      {/* BAND 3: INTERACTIVE ANALYTICS STUDIO (Combo Chart + Funnel/Delivery/Recovery Panel) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-8">
+          <SalesPerformanceChart series={timeSeries} period={period} />
+        </div>
+        <div className="lg:col-span-4">
+          <InsightsStudioPanel
+            stats={storeStats}
+            deliverySplit={deliverySplit}
+            hourlyActivity={hourlyActivity}
+            totalRetourLoss={totalRetourLoss}
+            abandonedOrders={abandonedOrders}
+            customerReviews={customerReviews}
+            repeatMetrics={repeatMetrics}
+            onGoToAbandoned={onGoToAbandoned}
+            onGoToReviews={onGoToReviews}
+            onGoToCustomers={onGoToCustomers}
+          />
+        </div>
+      </div>
+
+      {/* BAND 4: PROFIT WATERFALL & WHAT-IF SIMULATOR */}
+      <ProfitWaterfallSimulator
+        stats={storeStats}
+        draftGeneralAdSpend={draftGeneralAdSpend}
+        setDraftGeneralAdSpend={setDraftGeneralAdSpend}
+        allocatedPageSpend={allocatedPageSpend}
+        draftReturnCost={draftReturnCost}
+        setDraftReturnCost={setDraftReturnCost}
+        totalAdSpend={totalAdSpend}
+        totalRetourLoss={totalRetourLoss}
+        netProfit={netProfit}
+        hasUnsavedAdSpend={hasUnsavedAdSpend}
+        isSavingAdSpend={isSavingAdSpend}
+        onSaveAdSpend={onSaveAdSpend ? handleSaveAdSpendClick : undefined}
+        onGoToPages={onGoToPages}
+      />
+
+      {/* BAND 5: REGIONAL & PRODUCT INTELLIGENCE EXPLORER */}
+      <WilayaProductExplorer
+        wilayaRows={wilayaRows}
+        regionRows={regionRows}
+        pageRows={pageRows}
+        callCenterRows={callCenterRows}
+        draftPageAdSpend={draftPageAdSpend}
+        setDraftPageAdSpend={setDraftPageAdSpend}
+        selectedPageFilterId={selectedPageFilterId}
+        onSelectPageFilter={setSelectedPageFilterId}
+      />
+
+      {/* BAND 6: LIVE OPERATIONS DECK (Quick-Triage Orders + Inventory Radar) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Live Orders Quick-Triage */}
+        <div className="lg:col-span-8 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                غرفة العمليات السريعة — أحدث الطلبات
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                صفّ الطلبات حسب الحالة أو أكّد الطلبات الجديدة بنقرة واحدة
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl text-[11px] font-bold">
+                {(
+                  [
+                    { id: 'all', label: 'الكل' },
+                    { id: 'new', label: `جديد (${storeStats.newCount})` },
+                    { id: 'shipping', label: 'شحن' },
+                    { id: 'delivered', label: 'مسلّم' },
+                    { id: 'cancelled', label: 'ملغي' }
+                  ] as const
+                ).map(st => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setRecentStatusFilter(st.id)}
+                    className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                      recentStatusFilter === st.id
+                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              {onGoToOrders && (
+                <button
+                  type="button"
+                  onClick={onGoToOrders}
+                  className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>كل الطلبات</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
+            {recentOrdersList.map(order => {
+              const isBusy = quickBusyOrderId === order.id;
+              const hasFraud = (order.fraudFlags?.length || 0) > 0;
+              const statusLabel =
+                order.status === 'delivered'
+                  ? 'تم التسليم'
+                  : order.status === 'confirmed'
+                    ? 'مؤكد'
+                    : order.status === 'shipping'
+                      ? 'في التوصيل'
+                      : ORDER_STAGE_LABELS[order.status];
+              return (
+                <div
+                  key={order.id}
+                  className="py-3.5 first:pt-3 last:pb-1 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 -mx-2 px-2 rounded-xl transition-colors"
+                >
+                  {/* Right side: Customer, Order #, Product & Delivery */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-xs text-slate-900 dark:text-white truncate">
+                        {order.customerName}
+                      </span>
+                      <span className="font-mono text-[10px] font-bold text-slate-400">
+                        #{order.orderNumber}
+                      </span>
+                      {hasFraud && (
+                        <span
+                          title="مؤشر طلب مشبوه"
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-[10px] font-bold"
+                        >
+                          <ShieldAlert className="w-3 h-3" />
+                          مشبوه
+                        </span>
+                      )}
+                      <span className="text-[10px] text-slate-400">
+                        · {formatRelativeTimeAr(order.createdAt)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="truncate max-w-[260px] text-slate-700 dark:text-slate-300 font-medium">
+                        {order.bundleLabel || order.items.map(it => it.title).join(', ')}
+                      </span>
+                      <span className="text-slate-300 dark:text-slate-700">•</span>
+                      <span className="truncate">
+                        {order.wilayaName}
+                        {order.commune ? ` - ${order.commune}` : ''}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                        {order.deliveryType === 'stop' ? (
+                          <>
+                            <Building2 className="w-3 h-3 text-sky-500" />
+                            <span>مكتب شحن</span>
+                          </>
+                        ) : (
+                          <>
+                            <Home className="w-3 h-3 text-emerald-500" />
+                            <span>للمنزل</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Left side: Total, Status Pill & Action Buttons */}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="text-left">
+                      <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums">
+                        {formatDZD(order.total)}
+                      </div>
+                      <span
+                        className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold ${ORDER_STATUS_BADGE[order.status]}`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {order.status === 'new' && onQuickUpdateOrderStatus && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleQuickConfirm(order)}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 transition-colors"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Check className="w-3 h-3" />
+                          )}
+                          <span>تأكيد</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectOrder(order)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>تفاصيل</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {recentOrdersList.length === 0 && (
+              <div className="py-10 text-center text-xs text-slate-400">
+                لا توجد طلبات مطابقة لهذه الحالة حالياً
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Inventory Radar */}
+        <div
+          id="overview-inventory-radar"
+          className="lg:col-span-4 p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col justify-between gap-4"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-500" />
-                <span>تنبيهات المخزون</span>
+                <span>رادار المخزون والمقاسات</span>
               </h3>
               <button
+                type="button"
                 onClick={onGoToPages}
-                className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold hover:underline cursor-pointer"
+                className="text-xs text-emerald-600 dark:text-emerald-400 font-bold hover:underline cursor-pointer"
               >
                 صفحات الهبوط
               </button>
             </div>
 
             {lowStockPages.length === 0 && lowVariantAlerts.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400 space-y-1">
-                <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto opacity-70" />
-                <p>جميع صفحات العروض والمقاسات متوفرة بكميات كافية</p>
+              <div className="py-10 text-center text-xs text-slate-400 space-y-2">
+                <CheckCircle className="w-9 h-9 text-emerald-500 mx-auto opacity-80" />
+                <p className="font-semibold text-slate-600 dark:text-slate-300">
+                  جميع المنتجات والمقاسات متوفرة بكميات آمنة
+                </p>
+                <p className="text-[11px]">
+                  سيتم تنبيهك تلقائياً عند انخفاض أي منتج إلى 5 قطع أو أقل
+                </p>
               </div>
             ) : (
               <div className="space-y-3">
-                {lowStockPages.slice(0, 3).map(lp => (
-                  <div
-                    key={lp.id}
-                    className="p-3 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 overflow-hidden">
-                      <img
-                        src={lp.mainImage}
-                        alt={lp.title}
-                        className="w-10 h-10 rounded-lg object-cover shrink-0"
-                      />
-                      <div className="truncate">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {lp.title}
+                {lowStockPages.slice(0, 4).map(lp => {
+                  const pct = Math.min(100, Math.max(6, (lp.stock / 10) * 100));
+                  return (
+                    <div
+                      key={lp.id}
+                      className="p-3 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-900/40 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={lp.mainImage}
+                            alt={lp.title}
+                            className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {lp.title}
+                            </div>
+                            <div className="text-[11px] text-rose-600 dark:text-rose-400 font-bold tabular-nums">
+                              {lp.stock === 0 ? 'نفد المخزون!' : `باقي: ${lp.stock} قطع`}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold tabular-nums">
-                          باقي: {lp.stock} قطع
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRestockModalPage(lp)}
+                          className="px-2.5 py-1 text-[11px] bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-bold shrink-0 cursor-pointer"
+                        >
+                          تزويد
+                        </button>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-rose-100 dark:bg-rose-950 overflow-hidden">
+                        <div
+                          className="h-full bg-rose-500 rounded-full"
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                     </div>
-                    <button
-                      onClick={() => setRestockModalPage(lp)}
-                      className="px-2.5 py-1 text-xs bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-bold shrink-0 cursor-pointer"
-                    >
-                      تزويد
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {lowVariantAlerts.length > 0 && (
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
@@ -1323,65 +1082,17 @@ export const OverviewTab: React.FC<Props> = ({
               </div>
             )}
           </div>
-          <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500">
-            عدد صفحات الهبوط المنشورة: {landingPages.filter(p => p.isPublished).length}
+
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 tabular-nums">
+            <span>صفحات الهبوط المنشورة</span>
+            <span className="font-black text-slate-900 dark:text-white">
+              {landingPages.filter(p => p.isPublished).length} / {landingPages.length}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Recent Orders */}
-      <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">أحدث الطلبات</h3>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                <th className="pb-3 font-semibold">رقم الطلب</th>
-                <th className="pb-3 font-semibold">الزبون والولاية</th>
-                <th className="pb-3 font-semibold">المنتج / الباقة</th>
-                <th className="pb-3 font-semibold">المجموع</th>
-                <th className="pb-3 font-semibold">الحالة</th>
-                <th className="pb-3 font-semibold text-left">عرض</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredOrders.slice(0, 6).map(order => (
-                <tr key={order.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="py-3.5 font-bold font-mono text-slate-900 dark:text-white">
-                    #{order.orderNumber}
-                  </td>
-                  <td className="py-3.5">
-                    <div className="font-semibold text-slate-900 dark:text-white">{order.customerName}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {order.wilayaName}
-                      {order.commune ? ` - ${order.commune}` : ''} · {order.customerPhone}
-                    </div>
-                  </td>
-                  <td className="py-3.5 text-slate-600 dark:text-slate-300 max-w-xs truncate">
-                    {order.bundleLabel || order.items.map(it => it.title).join(', ')}
-                  </td>
-                  <td className="py-3.5 font-black text-slate-900 dark:text-white tabular-nums">
-                    {formatDZD(order.total)}
-                  </td>
-                  <td className="py-3.5 font-bold text-xs">{ORDER_STAGE_LABELS[order.status]}</td>
-                  <td className="py-3.5 text-left">
-                    <button
-                      onClick={() => onSelectOrder(order)}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>تفاصيل</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
+      {/* Restock Modal */}
       {restockModalPage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4">
@@ -1398,12 +1109,14 @@ export const OverviewTab: React.FC<Props> = ({
             />
             <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setRestockModalPage(null)}
                 className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer"
               >
                 إلغاء
               </button>
               <button
+                type="button"
                 onClick={handleConfirmRestock}
                 className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
               >
