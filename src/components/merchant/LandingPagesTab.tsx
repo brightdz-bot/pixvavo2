@@ -32,7 +32,9 @@ import {
   createWordChallengeBoardLandingPage,
   WORD_CHALLENGE_SLUG,
   createStudioRgbLightLandingPage,
-  STUDIO_RGB_LIGHT_SLUG
+  STUDIO_RGB_LIGHT_SLUG,
+  createS21FlashlightLandingPage,
+  S21_FLASHLIGHT_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -257,6 +259,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isAddingBinfenProduct, setIsAddingBinfenProduct] = useState(false);
   const [isAddingWordChallengeProduct, setIsAddingWordChallengeProduct] = useState(false);
   const [isAddingStudioRgbProduct, setIsAddingStudioRgbProduct] = useState(false);
+  const [isAddingS21Product, setIsAddingS21Product] = useState(false);
+
+  const hasS21FlashlightPage = landingPages.some(
+    p =>
+      p.id === 'lp_s21_tactical_flashlight' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(S21_FLASHLIGHT_SLUG))
+  );
+
+  const handleAddS21FlashlightTemplate = async () => {
+    if (isAddingS21Product) return;
+    setIsAddingS21Product(true);
+    try {
+      const randId = 'lp_s21_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createS21FlashlightLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${S21_FLASHLIGHT_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingS21Product(false);
+    }
+  };
 
   const hasStudioRgbPage = landingPages.some(
     p =>
@@ -4302,6 +4330,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasS21FlashlightPage && (
+            <button
+              type="button"
+              onClick={handleAddS21FlashlightTemplate}
+              disabled={isAddingS21Product}
+              className="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingS21Product
+                  ? 'جاري نشر صفحة كشاف S21 التكتيكي...'
+                  : 'إضافة منتج جاهز: كشاف S21 التكتيكي (1,000 دج)'}
+              </span>
+            </button>
+          )}
           {!hasStudioRgbPage && (
             <button
               type="button"

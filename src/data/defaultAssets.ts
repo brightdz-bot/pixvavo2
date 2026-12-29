@@ -44,7 +44,14 @@ export const DEFAULT_ASSETS = {
   studioRgbMounting: '/assets/products/studio-rgb-light-mounting.jpg',
   studioRgbCreator: '/assets/products/studio-rgb-light-creator.jpg',
   studioRgbInfographicAr: '/assets/products/studio-rgb-light-infographic-ar.jpg',
-  studioRgbUsesAr: '/assets/products/studio-rgb-light-uses-ar.jpg'
+  studioRgbUsesAr: '/assets/products/studio-rgb-light-uses-ar.jpg',
+  s21FlashlightHero: '/assets/products/s21-flashlight-hero.jpg',
+  s21FlashlightBeam: '/assets/products/s21-flashlight-beam.jpg',
+  s21FlashlightBody: '/assets/products/s21-flashlight-body.jpg',
+  s21FlashlightModes: '/assets/products/s21-flashlight-modes.jpg',
+  s21FlashlightTypec: '/assets/products/s21-flashlight-typec.jpg',
+  s21FlashlightUv: '/assets/products/s21-flashlight-uv.jpg',
+  s21FlashlightInfographicAr: '/assets/products/s21-flashlight-infographic-ar.jpg'
 };
 
 /**
@@ -86,7 +93,14 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/studio-rgb-light-mounting.jpg': '/assets/products/studio-rgb-light-mounting.webp',
   '/assets/products/studio-rgb-light-creator.jpg': '/assets/products/studio-rgb-light-creator.webp',
   '/assets/products/studio-rgb-light-infographic-ar.jpg': '/assets/products/studio-rgb-light-infographic-ar.webp',
-  '/assets/products/studio-rgb-light-uses-ar.jpg': '/assets/products/studio-rgb-light-uses-ar.webp'
+  '/assets/products/studio-rgb-light-uses-ar.jpg': '/assets/products/studio-rgb-light-uses-ar.webp',
+  '/assets/products/s21-flashlight-hero.jpg': '/assets/products/s21-flashlight-hero.webp',
+  '/assets/products/s21-flashlight-beam.jpg': '/assets/products/s21-flashlight-beam.webp',
+  '/assets/products/s21-flashlight-body.jpg': '/assets/products/s21-flashlight-body.webp',
+  '/assets/products/s21-flashlight-modes.jpg': '/assets/products/s21-flashlight-modes.webp',
+  '/assets/products/s21-flashlight-typec.jpg': '/assets/products/s21-flashlight-typec.webp',
+  '/assets/products/s21-flashlight-uv.jpg': '/assets/products/s21-flashlight-uv.webp',
+  '/assets/products/s21-flashlight-infographic-ar.jpg': '/assets/products/s21-flashlight-infographic-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {

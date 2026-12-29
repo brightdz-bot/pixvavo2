@@ -567,5 +567,133 @@ export function createStudioRgbLightLandingPage(
   };
 }
 
+export const S21_FLASHLIGHT_SLUG = 's21-tactical-flashlight';
+
+export function createS21FlashlightLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.s21FlashlightInfographicAr,
+    DEFAULT_ASSETS.s21FlashlightBody
+  ];
+  const faqs = [
+    {
+      id: 's21_faq_1',
+      question: 'هل يعمل الكشاف ببطاريات عادية أم يُشحن بالكهرباء؟',
+      answer:
+        'يأتي الكشاف ببطارية مدمجة قابلة لإعادة الشحن عبر منفذ USB Type-C السريع (نفس شاحن الهاتف)، مع مؤشر إضاءة للشحن — لا حاجة لشراء بطاريات كل مرة.'
+    },
+    {
+      id: 's21_faq_2',
+      question: 'ما هو حجم الكشاف الحقيقي وما مدى قوة إضاءته؟',
+      answer:
+        'الكشاف مصمّم بحجم جيب مدمج وعملي يسهل حمله في الجيب أو السيارة مع مشبك معدني، ويقدّم إضاءة LED قوية قابلة للتكبير والتصغير (Zoom) بمدى يصل حتى 100–200 متر في الظلام.'
+    },
+    {
+      id: 's21_faq_3',
+      question: 'ما فائدة الجسم الفسفوري والضوء الجانبي الأحمر/الأزرق وUV؟',
+      answer:
+        'الجسم الفسفوري يتوهج تلقائياً في الظلام لتعثر على الكشاف فوراً عند انقطاع الكهرباء أو داخل السيارة. كما يضم إضاءة جانبية متعددة الأوضاع: ضوء عمل أبيض، وميض طوارئ أحمر وأزرق لتنبيه السيارات ليلاً، وضوء UV لفحص الأوراق النقدية.'
+    },
+    {
+      id: 's21_faq_4',
+      question: 'هل الكشاف مقاوم للماء والصدمات؟',
+      answer:
+        'نعم، رأس الكشاف مصنوع من سبائك الألومنيوم المتينة المقاومة للصدمات مع تصميم مقاوم لرذاذ الماء والمطر، ما يجعله ممتازاً للسيارة، التخييم، الصيد، والحراسة الليلية.'
+    },
+    {
+      id: 's21_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني تجريبه قبل الدفع؟',
+      answer:
+        'التوصيل سريع لكل الـ 58 ولاية (للمنزل أو مكتب Stop Desk)، والدفع نقداً عند الاستلام بعد فتح الطرد ومعاينة الكشاف وتجريب إضاءته.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_s21_tactical_flashlight',
+    storeId,
+    slug: options?.slug || S21_FLASHLIGHT_SLUG,
+    title: 'كشاف الجيب التكتيكي الفسفوري S21 — زووم قوي + شحن Type-C',
+    highlightTitle: 'صغير في جيبك... لكنه يضيء الظلام الدامس بقوة مذهلة (بـ 1,000 دج فقط!)',
+    description:
+      'الكشاف العملي الذي يجب أن يكون في كل سيارة وكل بيت في الجزائر! يجمع كشاف S21 بين الحجم المدمج للجيب وقوة الإضاءة التكتيكية مع جسم فسفوري يضيء وحده في الظلام.\n\n' +
+      '🔦 زووم تلسكوبي بعيد المدى: تحكّم كامل بين الإضاءة الواسعة والإضاءة المركّزة حتى 200 متر.\n' +
+      '🟢 جسم فسفوري مضيء في الظلام: تجده فوراً عند انقطاع الكهرباء أو داخل السيارة ليلاً.\n' +
+      '🚨 إضاءة جانبية متعددة الأوضاع: ضوء عمل أبيض + وميض طوارئ أحمر وأزرق لأعطال الطريق + ضوء UV لفحص الأوراق النقدية.\n' +
+      '⚡ شحن سريع USB Type-C بدون بطاريات: بطارية داخلية قابلة للشحن + هيكل ألومنيوم مقاوم للماء ومشبك جيب معدني.\n\n' +
+      '🔥 عرض استثنائي لفترة محدودة: قطعة واحدة بـ 1,000 دج فقط — أو قطعتان (واحدة للسيارة وواحدة للبيت) بـ 1,900 دج بتوصيل واحد!',
+    category: 'الإضاءة وأدوات السيارات والرحلات',
+    stock: 80,
+    badgeText: 'تخفيض 600 دج',
+    mainImage: DEFAULT_ASSETS.s21FlashlightHero,
+    galleryImages: [
+      DEFAULT_ASSETS.s21FlashlightHero,
+      DEFAULT_ASSETS.s21FlashlightBeam,
+      DEFAULT_ASSETS.s21FlashlightModes,
+      DEFAULT_ASSETS.s21FlashlightTypec,
+      DEFAULT_ASSETS.s21FlashlightUv,
+      DEFAULT_ASSETS.s21FlashlightBody
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 's21_pack1',
+        title: 'قطعة واحدة — كشاف S21 الفسفوري الكامل',
+        subtitle: 'الكشاف + كابل شحن Type-C + مشبك جيب معدني • معاينة قبل الدفع',
+        quantity: 1,
+        price: 1000,
+        costPrice: 500,
+        comparePrice: 1600,
+        isDefault: true
+      },
+      {
+        id: 's21_pack2',
+        title: 'عرض القطعتين (للسيارة والبيت) — 1,900 دج فقط',
+        subtitle: 'قطعتان بتوصيل واحد — وفّر 100 دج + مصاريف توصيل القطعة الثانية',
+        quantity: 2,
+        price: 1900,
+        costPrice: 1000,
+        comparePrice: 2000,
+        badge: 'الأكثر طلباً • للسيارة والبيت',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      presetId: 'tactical-glow-dark',
+      name: 'تكتيكي فسفوري (S21)',
+      primaryColor: '#f59e0b',
+      primaryHoverColor: '#d97706',
+      bgColor: '#0b1222',
+      surfaceColor: '#131d33',
+      softTintColor: '#1a2744',
+      borderColor: '#283655',
+      textColor: '#ffffff',
+      accentColor: '#22c55e',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 18
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+
 
 

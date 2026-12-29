@@ -32,7 +32,9 @@ import {
   createWordChallengeBoardLandingPage,
   WORD_CHALLENGE_SLUG,
   createStudioRgbLightLandingPage,
-  STUDIO_RGB_LIGHT_SLUG
+  STUDIO_RGB_LIGHT_SLUG,
+  createS21FlashlightLandingPage,
+  S21_FLASHLIGHT_SLUG
 } from '../data/starterTemplates';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS } from '../data/wilayas';
 import {
@@ -365,6 +367,10 @@ const INITIAL_STORES: Store[] = [
 ];
 
 const INITIAL_LANDING_PAGES: LandingPage[] = [
+  createS21FlashlightLandingPage('store_bright_dz', {
+    id: 'lp_s21_tactical_flashlight',
+    whatsappNumber: '213798353165'
+  }),
   createStudioRgbLightLandingPage('store_bright_dz', {
     id: 'lp_studio_rgb_light_pro',
     whatsappNumber: '213798353165'
@@ -891,6 +897,27 @@ class StorageService {
             localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
           }
           localStorage.setItem(studioRgbLightSeededKey, '1');
+        }
+
+        const s21FlashlightSeededKey = 'brightdz_seeded_s21_flashlight_v1';
+        if (!localStorage.getItem(s21FlashlightSeededKey)) {
+          const alreadyExists = currentPages.some(
+            (p: LandingPage) =>
+              p?.id === 'lp_s21_tactical_flashlight' ||
+              (typeof p?.slug === 'string' &&
+                p.slug.toLowerCase().startsWith(S21_FLASHLIGHT_SLUG))
+          );
+          if (!alreadyExists) {
+            const firstStoreId =
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+            const s21Page = createS21FlashlightLandingPage(firstStoreId, {
+              id: 'lp_s21_tactical_flashlight',
+              whatsappNumber: '213798353165'
+            });
+            currentPages = [s21Page, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
+          }
+          localStorage.setItem(s21FlashlightSeededKey, '1');
         }
       }
     } catch {
