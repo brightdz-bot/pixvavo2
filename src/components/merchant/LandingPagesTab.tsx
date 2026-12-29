@@ -997,6 +997,13 @@ export const LandingPagesTab: React.FC<Props> = ({
       setEditorError('يجب إضافة باقة عرض واحدة على الأقل');
       return;
     }
+    const trimmedVideoUrl = (editingPage.integrations?.productVideoUrl || '').trim();
+    if (trimmedVideoUrl && !parseProductVideo(trimmedVideoUrl)) {
+      setEditorError(
+        'رابط الفيديو غير صالح. يرجى إدخال رابط YouTube أو TikTok أو Vimeo أو MP4 صالح (أو مسار محلي مثل /assets/videos/...)'
+      );
+      return;
+    }
 
     setIsSaving(true);
     const cleanVariants = (editingPage.variants || [])
@@ -1104,6 +1111,10 @@ export const LandingPagesTab: React.FC<Props> = ({
     const ok = await onSaveLandingPage({
       ...editingPage,
       slug: cleanSlug,
+      integrations: {
+        ...editingPage.integrations,
+        productVideoUrl: trimmedVideoUrl
+      },
       variants: cleanVariants,
       reviews: cleanReviews,
       orderBump: cleanOrderBump,
@@ -1714,7 +1725,8 @@ export const LandingPagesTab: React.FC<Props> = ({
                     </div>
                     <div className="flex items-center gap-2">
                       <input
-                        type="url"
+                        type="text"
+                        inputMode="url"
                         dir="ltr"
                         value={videoRaw}
                         onChange={e =>
@@ -1726,7 +1738,7 @@ export const LandingPagesTab: React.FC<Props> = ({
                             }
                           })
                         }
-                        placeholder="https://youtube.com/shorts/... أو رابط TikTok / MP4"
+                        placeholder="https://youtube.com/shorts/... أو /assets/videos/... أو رابط MP4"
                         className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"
                       />
                       {parsedVid && (
