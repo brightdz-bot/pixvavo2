@@ -38,7 +38,13 @@ export const DEFAULT_ASSETS = {
   wordChallengeWorkbook: '/assets/products/word-challenge-workbook.jpg',
   wordChallengePlay: '/assets/products/word-challenge-play.jpg',
   wordChallengeInfographicAr: '/assets/products/word-challenge-infographic-ar.jpg',
-  wordChallengeBenefitsAr: '/assets/products/word-challenge-benefits-ar.jpg'
+  wordChallengeBenefitsAr: '/assets/products/word-challenge-benefits-ar.jpg',
+  studioRgbHero: '/assets/products/studio-rgb-light-hero.jpg',
+  studioRgbFx: '/assets/products/studio-rgb-light-fx.jpg',
+  studioRgbMounting: '/assets/products/studio-rgb-light-mounting.jpg',
+  studioRgbCreator: '/assets/products/studio-rgb-light-creator.jpg',
+  studioRgbInfographicAr: '/assets/products/studio-rgb-light-infographic-ar.jpg',
+  studioRgbUsesAr: '/assets/products/studio-rgb-light-uses-ar.jpg'
 };
 
 /**
@@ -74,7 +80,13 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/word-challenge-workbook.jpg': '/assets/products/word-challenge-workbook.webp',
   '/assets/products/word-challenge-play.jpg': '/assets/products/word-challenge-play.webp',
   '/assets/products/word-challenge-infographic-ar.jpg': '/assets/products/word-challenge-infographic-ar.webp',
-  '/assets/products/word-challenge-benefits-ar.jpg': '/assets/products/word-challenge-benefits-ar.webp'
+  '/assets/products/word-challenge-benefits-ar.jpg': '/assets/products/word-challenge-benefits-ar.webp',
+  '/assets/products/studio-rgb-light-hero.jpg': '/assets/products/studio-rgb-light-hero.webp',
+  '/assets/products/studio-rgb-light-fx.jpg': '/assets/products/studio-rgb-light-fx.webp',
+  '/assets/products/studio-rgb-light-mounting.jpg': '/assets/products/studio-rgb-light-mounting.webp',
+  '/assets/products/studio-rgb-light-creator.jpg': '/assets/products/studio-rgb-light-creator.webp',
+  '/assets/products/studio-rgb-light-infographic-ar.jpg': '/assets/products/studio-rgb-light-infographic-ar.webp',
+  '/assets/products/studio-rgb-light-uses-ar.jpg': '/assets/products/studio-rgb-light-uses-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {

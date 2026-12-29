@@ -16,6 +16,11 @@ export function parseProductVideo(rawUrl?: string | null): ParsedProductVideo | 
     return { kind: 'direct', src: trimmed, label: 'فيديو مباشر' };
   }
 
+  // Same-origin local static video assets (e.g. /assets/videos/demo.mp4)
+  if (/^\/(?!\/)[^\s?#]+\.(mp4|webm|ogg|mov)(\?[^\s#]*)?$/i.test(trimmed)) {
+    return { kind: 'direct', src: trimmed, label: 'MP4' };
+  }
+
   let url: URL;
   try {
     url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);

@@ -439,4 +439,132 @@ export function createWordChallengeBoardLandingPage(
   };
 }
 
+export const STUDIO_RGB_LIGHT_SLUG = 'studio-rgb-light-pro';
+export const STUDIO_RGB_LIGHT_VIDEO_URL = '/assets/videos/studio-rgb-light-ad.mp4';
+
+export function createStudioRgbLightLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.studioRgbInfographicAr,
+    DEFAULT_ASSETS.studioRgbUsesAr
+  ];
+  const faqs = [
+    {
+      id: 'rgb_faq_1',
+      question: 'هل يركب المصباح على جميع الهواتف والحوامل الثلاثية (Tripod)؟',
+      answer:
+        'نعم، يأتي مع مشبك تثبيت محكم يناسب جميع هواتف iPhone وAndroid بدون خدش الشاشة، بالإضافة إلى فتحة معدنية قياسية 1/4 بوصة في الأسفل للتركيب المباشر على أي تريبو (Tripod) أو كاميرا احترافية.'
+    },
+    {
+      id: 'rgb_faq_2',
+      question: 'ما هي أوضاع الإضاءة والألوان المتوفرة فيه؟',
+      answer:
+        'يوفر إضاءة بيضاء باردة للتصوير الاحترافي، وإضاءة صفراء دافئة للجو السينمائي والمكياج، وإضاءة نهارية متوازنة، بالإضافة إلى ألوان RGB كاملة وتأثيرات حركية سينمائية مدمجة (قوس قزح، فلاش، وميض ألوان) يمكنك التبديل بينها بضغطة زر.'
+    },
+    {
+      id: 'rgb_faq_3',
+      question: 'ما فائدة الأبواب الأربعة القابلة للطي (4-Leaf Barn Doors)؟',
+      answer:
+        'الأبواب الأربعة تمنحك تحكماً احترافياً في زاوية انتشار الضوء وتمنع تشتّته مثل مصابيح استوديوهات السينما، وعند الانتهاء تُطوى بالكامل لحماية لوح الـ LED أثناء التنقل أو وضعه في الجيب والحقيبة.'
+    },
+    {
+      id: 'rgb_faq_4',
+      question: 'كيف يُشحن المصباح؟ وهل توجد شاشة لمستوى البطارية؟',
+      answer:
+        'يحتوي على بطارية مدمجة قابلة لإعادة الشحن عبر منفذ USB Type-C سريع (متوافق مع شاحن الهاتف والباوربانك)، مع شاشة رقمية خلفية تعرض نسبة الشحن المتبقية بدقة حتى لا تتفاجأ أثناء التصوير.'
+    },
+    {
+      id: 'rgb_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني معاينة الإضاءة قبل الدفع؟',
+      answer:
+        'التوصيل سريع ومتوفر إلى جميع الولايات الـ 58 (للمنزل أو لمكتب الشحن Stop Desk)، والدفع نقداً عند الاستلام بعد فتح الطرد ومعاينة المصباح وتجربة إضاءته بنفسك.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_studio_rgb_light_pro',
+    storeId,
+    slug: options?.slug || STUDIO_RGB_LIGHT_SLUG,
+    title: 'مصباح إضاءة استوديو احترافي RGB Pro — بـ 4 أبواب توجيه الضوء',
+    highlightTitle: 'حوّل أي غرفة مظلمة وهاتفك إلى ستوديو تصوير سينمائي بضغطة زر!',
+    description:
+      'تريد فيديوهاتك على تيك توك وريلز أو صور منتجاتك أن تبدو احترافية كالاستوديو بدون معدات ضخمة؟ مصباح الإضاءة المحمول RGB Pro يمنحك قوة إضاءة مذهلة وتصميماً سينمائياً بـ 4 أبواب قابلة للطي في حجم الجيب!\n\n' +
+      '🎬 4 أبواب توجيه الضوء (Barn Doors): تتحكم بدقة في زاوية الإضاءة وتُطوى لحماية اللوح أثناء التنقل.\n' +
+      '🌈 أبيض • دافئ • وألوان RGB سينمائية: بدّل بين الإضاءة النهارية الصافية، الدافئة للمكياج، وألوان وتأثيرات RGB المدمجة للتصوير الإبداعي والغيمينغ.\n' +
+      '📱 مشبك هاتف + فتحة تريبو 1/4 بوصة: يركب في ثانية على هاتفك أو الحامل الثلاثي أو الكاميرا.\n' +
+      '🔋 بطارية مدمجة بشحن USB-C وشاشة رقمية: اعرف نسبة الشحن بدقة واستمتع بجلسات تصوير طويلة في أي مكان.\n\n' +
+      '🎁 عرض الإطلاق الحصري: قطعة واحدة بـ 2,990 دج فقط — أو عرض القطعتين (إضاءة رئيسية + إضاءة خلفية RGB) بـ 5,200 دج (وفّر 780 دج)!',
+    category: 'معدات التصوير وصناعة المحتوى',
+    stock: 40,
+    badgeText: 'تخفيض 1,000 دج',
+    mainImage: DEFAULT_ASSETS.studioRgbHero,
+    galleryImages: [
+      DEFAULT_ASSETS.studioRgbHero,
+      DEFAULT_ASSETS.studioRgbFx,
+      DEFAULT_ASSETS.studioRgbCreator,
+      DEFAULT_ASSETS.studioRgbMounting
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'rgb_pack1',
+        title: 'قطعة واحدة — مصباح الاستوديو RGB Pro الكامل',
+        subtitle: 'المصباح بـ 4 أبواب + مشبك الهاتف + كابل USB-C • معاينة قبل الدفع',
+        quantity: 1,
+        price: 2990,
+        costPrice: 1400,
+        comparePrice: 3990,
+        isDefault: true
+      },
+      {
+        id: 'rgb_pack2',
+        title: 'عرض القطعتين (إضاءة مزدوجة احترافية) — وفّر 780 دج',
+        subtitle: 'مصباحان: واحد لإضاءة الوجه/المنتج + الثاني لخلفية RGB سينمائية!',
+        quantity: 2,
+        price: 5200,
+        costPrice: 2800,
+        comparePrice: 5980,
+        badge: 'الأكثر طلباً • وفّر 780 دج',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      presetId: 'studio-obsidian-gold',
+      name: 'ستوديو سينمائي داكن (Bright DZ)',
+      primaryColor: '#d97706',
+      primaryHoverColor: '#b45309',
+      bgColor: '#0b0e14',
+      surfaceColor: '#131822',
+      softTintColor: '#1b2230',
+      borderColor: '#273142',
+      textColor: '#ffffff',
+      accentColor: '#10b981',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      productVideoUrl: STUDIO_RGB_LIGHT_VIDEO_URL,
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 12
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+
 

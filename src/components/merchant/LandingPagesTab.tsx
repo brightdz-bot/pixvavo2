@@ -30,7 +30,9 @@ import {
   createBinfenWalletLandingPage,
   BINFEN_WALLET_SLUG,
   createWordChallengeBoardLandingPage,
-  WORD_CHALLENGE_SLUG
+  WORD_CHALLENGE_SLUG,
+  createStudioRgbLightLandingPage,
+  STUDIO_RGB_LIGHT_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -254,6 +256,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isAddingStarterProduct, setIsAddingStarterProduct] = useState(false);
   const [isAddingBinfenProduct, setIsAddingBinfenProduct] = useState(false);
   const [isAddingWordChallengeProduct, setIsAddingWordChallengeProduct] = useState(false);
+  const [isAddingStudioRgbProduct, setIsAddingStudioRgbProduct] = useState(false);
+
+  const hasStudioRgbPage = landingPages.some(
+    p =>
+      p.id === 'lp_studio_rgb_light_pro' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(STUDIO_RGB_LIGHT_SLUG))
+  );
+
+  const handleAddStudioRgbTemplate = async () => {
+    if (isAddingStudioRgbProduct) return;
+    setIsAddingStudioRgbProduct(true);
+    try {
+      const randId = 'lp_rgb_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createStudioRgbLightLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${STUDIO_RGB_LIGHT_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingStudioRgbProduct(false);
+    }
+  };
 
   const hasWordChallengePage = landingPages.some(
     p =>
@@ -4262,6 +4290,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasStudioRgbPage && (
+            <button
+              type="button"
+              onClick={handleAddStudioRgbTemplate}
+              disabled={isAddingStudioRgbProduct}
+              className="px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/70 text-sky-900 dark:text-sky-200 border border-sky-300 dark:border-sky-700 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingStudioRgbProduct
+                  ? 'جاري نشر صفحة إضاءة الاستوديو RGB Pro...'
+                  : 'إضافة منتج جاهز: إضاءة الاستوديو RGB Pro (2,990 دج)'}
+              </span>
+            </button>
+          )}
           {!hasWordChallengePage && (
             <button
               type="button"
