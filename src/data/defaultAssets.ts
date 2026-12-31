@@ -51,7 +51,14 @@ export const DEFAULT_ASSETS = {
   s21FlashlightModes: '/assets/products/s21-flashlight-modes.jpg',
   s21FlashlightTypec: '/assets/products/s21-flashlight-typec.jpg',
   s21FlashlightUv: '/assets/products/s21-flashlight-uv.jpg',
-  s21FlashlightInfographicAr: '/assets/products/s21-flashlight-infographic-ar.jpg'
+  s21FlashlightInfographicAr: '/assets/products/s21-flashlight-infographic-ar.jpg',
+  floatingTeapotHero: '/assets/products/floating-teapot-hero.jpg',
+  floatingTeapotZen: '/assets/products/floating-teapot-zen.jpg',
+  floatingTeapotLed: '/assets/products/floating-teapot-led.jpg',
+  floatingTeapotStudio: '/assets/products/floating-teapot-studio.jpg',
+  floatingTeapotGarden: '/assets/products/floating-teapot-garden.jpg',
+  floatingTeapotInfographicAr: '/assets/products/floating-teapot-infographic-ar.jpg',
+  floatingTeapotUsesAr: '/assets/products/floating-teapot-uses-ar.jpg'
 };
 
 /**
@@ -100,7 +107,14 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/s21-flashlight-modes.jpg': '/assets/products/s21-flashlight-modes.webp',
   '/assets/products/s21-flashlight-typec.jpg': '/assets/products/s21-flashlight-typec.webp',
   '/assets/products/s21-flashlight-uv.jpg': '/assets/products/s21-flashlight-uv.webp',
-  '/assets/products/s21-flashlight-infographic-ar.jpg': '/assets/products/s21-flashlight-infographic-ar.webp'
+  '/assets/products/s21-flashlight-infographic-ar.jpg': '/assets/products/s21-flashlight-infographic-ar.webp',
+  '/assets/products/floating-teapot-hero.jpg': '/assets/products/floating-teapot-hero.webp',
+  '/assets/products/floating-teapot-zen.jpg': '/assets/products/floating-teapot-zen.webp',
+  '/assets/products/floating-teapot-led.jpg': '/assets/products/floating-teapot-led.webp',
+  '/assets/products/floating-teapot-studio.jpg': '/assets/products/floating-teapot-studio.webp',
+  '/assets/products/floating-teapot-garden.jpg': '/assets/products/floating-teapot-garden.webp',
+  '/assets/products/floating-teapot-infographic-ar.jpg': '/assets/products/floating-teapot-infographic-ar.webp',
+  '/assets/products/floating-teapot-uses-ar.jpg': '/assets/products/floating-teapot-uses-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {

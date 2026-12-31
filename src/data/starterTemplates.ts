@@ -693,6 +693,135 @@ export function createS21FlashlightLandingPage(
   };
 }
 
+export const FLOATING_TEAPOT_SLUG = 'floating-teapot-fountain';
+export const FLOATING_TEAPOT_VIDEO_URL = '/assets/videos/floating-teapot-ad-2-fusha-luxury.mp4';
+
+export function createFloatingTeapotLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.floatingTeapotInfographicAr,
+    DEFAULT_ASSETS.floatingTeapotUsesAr
+  ];
+  const faqs = [
+    {
+      id: 'teapot_faq_1',
+      question: 'كيف تعمل النافورة؟ وهل البطاريات مرفقة في العلبة؟',
+      answer:
+        'تعمل النافورة بطريقتين عمليتين: إما عبر كابل USB (يمكن وصله بشاحن الهاتف، الكمبيوتر، أو الباور بانك)، أو بتركيب بطاريتين عاديتين من نوع AA (1.5V) في أسفل القاعدة لوضعها في أي مكان دون الحاجة لقابس كهربائي. ملاحظة بكل شفافية: بطاريتا AA غير مرفقتين داخل العلبة.'
+    },
+    {
+      id: 'teapot_faq_2',
+      question: 'كيف يبقى الإبريق معلّقاً في الهواء دون أن يسقط؟',
+      answer:
+        'يعتمد التصميم المبتكر على أنبوب شفاف متين مخفي داخل عمود الماء المتدفق، حيث يضخ الماء من القاعدة إلى داخل الإبريق ثم ينساب حول الأنبوب ليعطي خدعة بصرية ساحرة كأن الإبريق يطفو في الهواء.'
+    },
+    {
+      id: 'teapot_faq_3',
+      question: 'ما هي الخامة والأبعاد الحقيقية للنافورة؟',
+      answer:
+        'مصنوعة من بلاستيك ABS متين ومقاوم للماء بلمسة سوداء مطفية أنيقة لا تتشوه بسهولة. أبعاد القاعدة المدمجة حوالي 11×9×17 سم (والارتفاع الكلي مع الإبريق الطائر نحو 27 سم) بوزن خفيف ~0.5 كغ، وتأتي مع أحجار نهرية طبيعية وإضاءة LED دافئة مدمجة.'
+    },
+    {
+      id: 'teapot_faq_4',
+      question: 'هل التركيب صعب وهل صوت المضخة مزعج؟',
+      answer:
+        'التركيب سهل للغاية ويستغرق ثوانٍ فقط دون أي أدوات: تثبّت الأنبوب والإبريق، ترتّب الأحجار الطبيعية، تملأ القاعدة بالماء وتُشغّلها. كما أن المضخة المدمجة هادئة جداً ولا تسمع إلا صوت خرير الماء المريح لتخفيف التوتر.'
+    },
+    {
+      id: 'teapot_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني معاينة المنتج قبل الدفع؟',
+      answer:
+        'التوصيل سريع ومتوفر إلى جميع الولايات الـ 58 (للمنزل أو لمكتب الشحن Stop Desk)، والدفع نقداً عند الاستلام بعد فتح الطرد ومعاينة النافورة والتأكد منها بنفسك.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_floating_teapot_fountain',
+    storeId,
+    slug: options?.slug || FLOATING_TEAPOT_SLUG,
+    title: 'نافورة الإبريق الطائر الديكورية — إضاءة LED دافئة وأحجار طبيعية',
+    highlightTitle: 'حوّل أي ركن في منزلك أو مكتبك إلى واحة من الهدوء والأناقة بلمسة واحدة!',
+    description:
+      'هل تبحث عن قطعة ديكور فاخرة ومبتكرة تخطف الأنظار وتمنحك هدوءاً فورياً بعد يوم طويل؟ نافورة الإبريق الطائر العصرية (موديل ASYY-003) تجمع بين الخدعة البصرية المدهشة وصوت تدفق الماء الطبيعي الهادئ!\n\n' +
+      '✨ تصميم الإبريق الطائر المبتكر: إبريق أسود مطفي يبدو معلّقاً في الهواء بينما يتدفق منه الماء بسلاسة متواصلة.\n' +
+      '💡 إضاءة LED دافئة + أحجار نهرية طبيعية: توهّج ذهبي ناعم ينعكس عبر الماء المتدفق ليصنع أجواء استرخاء فاخرة وتخفيفاً للتوتر.\n' +
+      '🔌 تشغيل مزدوج مرن: تعمل عبر كابل USB أو ببطاريتين من نوع AA (غير مرفقتين في العلبة) لتضعها في أي مكان تشاء حتى دون كهرباء.\n' +
+      '🛡️ خامة ABS متينة ومقاومة للماء: سهلة التركيب في ثوانٍ وبحجم مدمج مثالي لطاولة الصالون، المكتب، غرفة النوم، أو كهدية راقية.\n\n' +
+      '🎁 عرض الإطلاق الحصري: قطعة واحدة بـ 3,300 دج فقط (بدل 4,200 دج) — أو عرض القطعتين (للمنزل + المكتب أو كهدية) بـ 6,200 دج فقط بتوصيل واحد!',
+    category: 'الديكور المنزلي والهدايا',
+    stock: 45,
+    badgeText: 'تخفيض 900 دج',
+    mainImage: DEFAULT_ASSETS.floatingTeapotHero,
+    galleryImages: [
+      DEFAULT_ASSETS.floatingTeapotHero,
+      DEFAULT_ASSETS.floatingTeapotZen,
+      DEFAULT_ASSETS.floatingTeapotLed,
+      DEFAULT_ASSETS.floatingTeapotStudio,
+      DEFAULT_ASSETS.floatingTeapotGarden
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'teapot_pack1',
+        title: 'قطعة واحدة — نافورة الإبريق الطائر الكاملة',
+        subtitle: 'النافورة + أحجار طبيعية + إضاءة LED مدمجة (تعمل بـ USB أو بطاريتين AA غير مرفقتين)',
+        quantity: 1,
+        price: 3300,
+        costPrice: 1900,
+        comparePrice: 4200,
+        isDefault: true
+      },
+      {
+        id: 'teapot_pack2',
+        title: 'عرض القطعتين (للمنزل والمكتب أو هدية) — وفّر 400 دج',
+        subtitle: 'قطعتان بتوصيل واحد فقط — وفّر 400 دج + مصاريف توصيل القطعة الثانية!',
+        quantity: 2,
+        price: 6200,
+        costPrice: 3800,
+        comparePrice: 6600,
+        badge: 'الأكثر طلباً • وفّر 400 دج',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      presetId: 'zen-obsidian-gold',
+      name: 'فخامة الهدوء الداكن والذهبي',
+      primaryColor: '#d97706',
+      primaryHoverColor: '#b45309',
+      bgColor: '#0b0e14',
+      surfaceColor: '#131822',
+      softTintColor: '#1b2230',
+      borderColor: '#273142',
+      textColor: '#ffffff',
+      accentColor: '#10b981',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      productVideoUrl: FLOATING_TEAPOT_VIDEO_URL,
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 12
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+
 
 
 

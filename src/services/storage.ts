@@ -34,7 +34,9 @@ import {
   createStudioRgbLightLandingPage,
   STUDIO_RGB_LIGHT_SLUG,
   createS21FlashlightLandingPage,
-  S21_FLASHLIGHT_SLUG
+  S21_FLASHLIGHT_SLUG,
+  createFloatingTeapotLandingPage,
+  FLOATING_TEAPOT_SLUG
 } from '../data/starterTemplates';
 import { ALGERIA_WILAYAS, LANDING_THEME_PRESETS } from '../data/wilayas';
 import {
@@ -367,6 +369,10 @@ const INITIAL_STORES: Store[] = [
 ];
 
 const INITIAL_LANDING_PAGES: LandingPage[] = [
+  createFloatingTeapotLandingPage('store_bright_dz', {
+    id: 'lp_floating_teapot_fountain',
+    whatsappNumber: '213798353165'
+  }),
   createS21FlashlightLandingPage('store_bright_dz', {
     id: 'lp_s21_tactical_flashlight',
     whatsappNumber: '213798353165'
@@ -918,6 +924,27 @@ class StorageService {
             localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
           }
           localStorage.setItem(s21FlashlightSeededKey, '1');
+        }
+
+        const floatingTeapotSeededKey = 'brightdz_seeded_floating_teapot_v1';
+        if (!localStorage.getItem(floatingTeapotSeededKey)) {
+          const alreadyExists = currentPages.some(
+            (p: LandingPage) =>
+              p?.id === 'lp_floating_teapot_fountain' ||
+              (typeof p?.slug === 'string' &&
+                p.slug.toLowerCase().startsWith(FLOATING_TEAPOT_SLUG))
+          );
+          if (!alreadyExists) {
+            const firstStoreId =
+              (currentPages[0]?.storeId as string | undefined) || 'store_bright_dz';
+            const teapotPage = createFloatingTeapotLandingPage(firstStoreId, {
+              id: 'lp_floating_teapot_fountain',
+              whatsappNumber: '213798353165'
+            });
+            currentPages = [teapotPage, ...currentPages];
+            localStorage.setItem(LANDING_PAGES_KEY, JSON.stringify(currentPages));
+          }
+          localStorage.setItem(floatingTeapotSeededKey, '1');
         }
       }
     } catch {

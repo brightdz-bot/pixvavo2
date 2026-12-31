@@ -34,7 +34,9 @@ import {
   createStudioRgbLightLandingPage,
   STUDIO_RGB_LIGHT_SLUG,
   createS21FlashlightLandingPage,
-  S21_FLASHLIGHT_SLUG
+  S21_FLASHLIGHT_SLUG,
+  createFloatingTeapotLandingPage,
+  FLOATING_TEAPOT_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -260,6 +262,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isAddingWordChallengeProduct, setIsAddingWordChallengeProduct] = useState(false);
   const [isAddingStudioRgbProduct, setIsAddingStudioRgbProduct] = useState(false);
   const [isAddingS21Product, setIsAddingS21Product] = useState(false);
+  const [isAddingFloatingTeapotProduct, setIsAddingFloatingTeapotProduct] = useState(false);
+
+  const hasFloatingTeapotPage = landingPages.some(
+    p =>
+      p.id === 'lp_floating_teapot_fountain' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(FLOATING_TEAPOT_SLUG))
+  );
+
+  const handleAddFloatingTeapotTemplate = async () => {
+    if (isAddingFloatingTeapotProduct) return;
+    setIsAddingFloatingTeapotProduct(true);
+    try {
+      const randId = 'lp_teapot_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createFloatingTeapotLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${FLOATING_TEAPOT_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingFloatingTeapotProduct(false);
+    }
+  };
 
   const hasS21FlashlightPage = landingPages.some(
     p =>
@@ -4330,6 +4358,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasFloatingTeapotPage && (
+            <button
+              type="button"
+              onClick={handleAddFloatingTeapotTemplate}
+              disabled={isAddingFloatingTeapotProduct}
+              className="px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/70 dark:hover:bg-amber-800/80 text-amber-950 dark:text-amber-100 border border-amber-400 dark:border-amber-600 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingFloatingTeapotProduct
+                  ? 'جاري نشر صفحة نافورة الإبريق الطائر...'
+                  : 'إضافة منتج جاهز: نافورة الإبريق الطائر (3,300 دج)'}
+              </span>
+            </button>
+          )}
           {!hasS21FlashlightPage && (
             <button
               type="button"
