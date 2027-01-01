@@ -822,7 +822,7 @@ export function createFloatingTeapotLandingPage(
 }
 
 export const CAMPING_STRING_LIGHT_SLUG = 'camping-string-light-10m';
-export const CAMPING_STRING_LIGHT_VIDEO_URL = '/assets/videos/camping-string-light-10m-ad.mp4';
+export const CAMPING_STRING_LIGHT_VIDEO_URL = '/assets/videos/camping-string-light-10m-ad-v3.mp4';
 
 export function createCampingStringLightLandingPage(
   storeId: string,
