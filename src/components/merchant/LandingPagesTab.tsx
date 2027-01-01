@@ -36,7 +36,9 @@ import {
   createS21FlashlightLandingPage,
   S21_FLASHLIGHT_SLUG,
   createFloatingTeapotLandingPage,
-  FLOATING_TEAPOT_SLUG
+  FLOATING_TEAPOT_SLUG,
+  createCampingStringLightLandingPage,
+  CAMPING_STRING_LIGHT_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -263,6 +265,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isAddingStudioRgbProduct, setIsAddingStudioRgbProduct] = useState(false);
   const [isAddingS21Product, setIsAddingS21Product] = useState(false);
   const [isAddingFloatingTeapotProduct, setIsAddingFloatingTeapotProduct] = useState(false);
+  const [isAddingCampingLightProduct, setIsAddingCampingLightProduct] = useState(false);
+
+  const hasCampingLightPage = landingPages.some(
+    p =>
+      p.id === 'lp_camping_string_light_10m' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(CAMPING_STRING_LIGHT_SLUG))
+  );
+
+  const handleAddCampingLightTemplate = async () => {
+    if (isAddingCampingLightProduct) return;
+    setIsAddingCampingLightProduct(true);
+    try {
+      const randId = 'lp_camping_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createCampingStringLightLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${CAMPING_STRING_LIGHT_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingCampingLightProduct(false);
+    }
+  };
 
   const hasFloatingTeapotPage = landingPages.some(
     p =>
@@ -4358,6 +4386,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasCampingLightPage && (
+            <button
+              type="button"
+              onClick={handleAddCampingLightTemplate}
+              disabled={isAddingCampingLightProduct}
+              className="px-4 py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/70 dark:hover:bg-emerald-800/80 text-emerald-950 dark:text-emerald-100 border border-emerald-400 dark:border-emerald-600 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingCampingLightProduct
+                  ? 'جاري نشر صفحة لمبة التخييم 10م...'
+                  : 'إضافة منتج جاهز: لمبة التخييم 10م 2 في 1 (1,900 دج)'}
+              </span>
+            </button>
+          )}
           {!hasFloatingTeapotPage && (
             <button
               type="button"

@@ -821,6 +821,134 @@ export function createFloatingTeapotLandingPage(
   };
 }
 
+export const CAMPING_STRING_LIGHT_SLUG = 'camping-string-light-10m';
+export const CAMPING_STRING_LIGHT_VIDEO_URL = '/assets/videos/camping-string-light-10m-ad.mp4';
+
+export function createCampingStringLightLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.campingStringLightInfographicAr,
+    DEFAULT_ASSETS.campingStringLightUsesAr
+  ];
+  const faqs = [
+    {
+      id: 'camping_faq_1',
+      question: 'كم تدوم البطارية؟ وكيف يتم شحن اللمبة؟',
+      answer:
+        'تحتوي على بطارية ليثيوم بوليمر مدمجة بسعة 1800mAh تدوم بين 5 إلى 10 ساعات متواصلة حسب وضع الإضاءة المختار. تُشحن بسهولة عبر منفذ USB Type-C (5V/1A) خلال 4 إلى 5 ساعات تقريباً، مع 4 مؤشرات LED توضّح نسبة الشحن المتبقية.'
+    },
+    {
+      id: 'camping_faq_2',
+      question: 'هل يمكن فعلاً شحن الهاتف منها في حالات الطوارئ؟',
+      answer:
+        'نعم، تضم مخرج USB-A بقدرة 5V/1A يعمل كبنك طاقة (Powerbank) طارئ لشحن هاتفك أو سماعاتك أثناء التخييم أو الرحلات أو انقطاع الكهرباء المفاجئ.'
+    },
+    {
+      id: 'camping_faq_3',
+      question: 'هل يتشابك شريط الـ 10 أمتار عند تخزينه؟',
+      answer:
+        'أبداً! تم تزويدها ببكرة لف يدوية ذكية مضادة للتشابك تعيد لف الشريط الكامل (10 أمتار / 32.8 قدم) بسلاسة داخل القرص المدمج (108×37 مم) في نحو 30 ثانية فقط.'
+    },
+    {
+      id: 'camping_faq_4',
+      question: 'هل اللمبة مقاومة للماء وما معنى معيار IP43؟',
+      answer:
+        'نعم، محمية من الغبار ورذاذ الماء بمعيار IP43؛ أي أنها تتحمّل الاستخدام الخارجي والندى والعشب الرطب ورذاذ المطر الخفيف بكل أمان (مع التنويه أنها غير مخصصة للغمر الكامل تحت الماء).'
+    },
+    {
+      id: 'camping_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني المعاينة قبل الدفع؟',
+      answer:
+        'التوصيل سريع ومتوفر إلى جميع الولايات الـ 58 (للمنزل أو لمكتب الشحن Stop Desk)، والدفع نقداً عند الاستلام بعد فتح الطرد ومعاينة اللمبة وتجربتها بنفسك.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_camping_string_light_10m',
+    storeId,
+    slug: options?.slug || CAMPING_STRING_LIGHT_SLUG,
+    title: 'لمبة التخييم المزدوجة 2 في 1 — شريط إنارة 10 أمتار + فانوس 360° بقوة 230 لومن',
+    highlightTitle: 'إضاءة مخيّم كاملة وبنك طاقة للطوارئ في قرص صغير يوضع في كفّ يدك!',
+    description:
+      'وداعاً لأسلاك الزينة المتشابكة والمصابيح الضخمة في الرحلات والانقطاعات! لمبة التخييم المزدوجة 2 في 1 تجمع بين شريط إنارة مرن بطول 10 أمتار وفانوس تخييم 360° وكشاف ليلي في قرص مدمج وخفيف (108×37 مم) يرافقك أينما ذهبت.\n\n' +
+      '✨ إضاءة مزدوجة احترافية: شريط LED مرن بطول 10 أمتار (32.8 قدم) بأوضاع دافئة وملوّنة RGB وتنفّس، مع فانوس 360° مزوّد بـ 24 لمبة 2835 LED بقوة 230 لومن (مريحة للعين بدون وهج) + كشاف مركّز للمسارات الليلية.\n' +
+      '🌀 بكرة لف يدوية في 30 ثانية: آلية لف ذكية مانعة للتشابك تجمع الـ 10 أمتار بالكامل داخل القرص في ثوانٍ لتخزين نظيف في الحقيبة أو الجيب.\n' +
+      '🧲 تثبيت فوري بدون استخدام اليدين: مزوّدة بمغناطيس قوي مدمج للتثبيت على هيكل السيارة والطاولات المعدنية وأعمدة المظلات، بالإضافة إلى خطاف تعليق قابل للطي للخيام والأشجار والحبال.\n' +
+      '🔋 بطارية 1800mAh + بنك طاقة + IP43: تدوم من 5 إلى 10 ساعات، تُشحن عبر USB Type-C (5V/1A خلال 4–5 ساعات)، تضم منفذ USB-A (5V/1A) لشحن الهاتف في الطوارئ، ومقاومة للغبار ورذاذ الماء بمعيار IP43 (مناسبة للندى والعشب الرطب ورذاذ المطر الخفيف).\n\n' +
+      '🎁 عرض الإطلاق الحصري: قطعة واحدة بـ 1,900 دج فقط (بدل 2,800 دج) — أو عرض القطعتين (للخيمة والسيارة أو مع صديقك) بـ 3,500 دج فقط بتوصيل واحد!',
+    category: 'التخييم والرحلات والإضاءة',
+    stock: 50,
+    badgeText: 'تخفيض 900 دج',
+    mainImage: DEFAULT_ASSETS.campingStringLightHero,
+    galleryImages: [
+      DEFAULT_ASSETS.campingStringLightHero,
+      DEFAULT_ASSETS.campingStringLightRgb,
+      DEFAULT_ASSETS.campingStringLightReel,
+      DEFAULT_ASSETS.campingStringLightPorts,
+      DEFAULT_ASSETS.campingStringLightSpotlight
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'camping_pack1',
+        title: 'قطعة واحدة — لمبة التخييم 2 في 1 (شريط 10 أمتار + فانوس 230 لومن)',
+        subtitle: 'تشمل بطارية 1800mAh مدمجة + كابل شحن Type-C + مغناطيس وخطاف تعليق',
+        quantity: 1,
+        price: 1900,
+        costPrice: 1050,
+        comparePrice: 2800,
+        isDefault: true
+      },
+      {
+        id: 'camping_pack2',
+        title: 'عرض القطعتين (للخيمة والسيارة أو هدية) — وفّر 300 دج',
+        subtitle: 'قطعتان بتوصيل واحد فقط — وفّر 300 دج + مصاريف توصيل القطعة الثانية!',
+        quantity: 2,
+        price: 3500,
+        costPrice: 2100,
+        comparePrice: 3800,
+        badge: 'الأكثر طلباً • وفّر 300 دج',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      presetId: 'forest-obsidian-amber',
+      name: 'أجواء التخييم الليلي والذهبي',
+      primaryColor: '#d97706',
+      primaryHoverColor: '#b45309',
+      bgColor: '#0a100f',
+      surfaceColor: '#111b19',
+      softTintColor: '#182623',
+      borderColor: '#243732',
+      textColor: '#ffffff',
+      accentColor: '#10b981',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      productVideoUrl: CAMPING_STRING_LIGHT_VIDEO_URL,
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 14
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
 
 
 

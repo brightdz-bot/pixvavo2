@@ -58,7 +58,14 @@ export const DEFAULT_ASSETS = {
   floatingTeapotStudio: '/assets/products/floating-teapot-studio.jpg',
   floatingTeapotGarden: '/assets/products/floating-teapot-garden.jpg',
   floatingTeapotInfographicAr: '/assets/products/floating-teapot-infographic-ar.jpg',
-  floatingTeapotUsesAr: '/assets/products/floating-teapot-uses-ar.jpg'
+  floatingTeapotUsesAr: '/assets/products/floating-teapot-uses-ar.jpg',
+  campingStringLightHero: '/assets/products/camping-string-light-hero.jpg',
+  campingStringLightRgb: '/assets/products/camping-string-light-rgb.jpg',
+  campingStringLightReel: '/assets/products/camping-string-light-reel.jpg',
+  campingStringLightPorts: '/assets/products/camping-string-light-ports.jpg',
+  campingStringLightSpotlight: '/assets/products/camping-string-light-spotlight.jpg',
+  campingStringLightInfographicAr: '/assets/products/camping-string-light-infographic-ar.jpg',
+  campingStringLightUsesAr: '/assets/products/camping-string-light-uses-ar.jpg'
 };
 
 /**
@@ -114,7 +121,14 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/floating-teapot-studio.jpg': '/assets/products/floating-teapot-studio.webp',
   '/assets/products/floating-teapot-garden.jpg': '/assets/products/floating-teapot-garden.webp',
   '/assets/products/floating-teapot-infographic-ar.jpg': '/assets/products/floating-teapot-infographic-ar.webp',
-  '/assets/products/floating-teapot-uses-ar.jpg': '/assets/products/floating-teapot-uses-ar.webp'
+  '/assets/products/floating-teapot-uses-ar.jpg': '/assets/products/floating-teapot-uses-ar.webp',
+  '/assets/products/camping-string-light-hero.jpg': '/assets/products/camping-string-light-hero.webp',
+  '/assets/products/camping-string-light-rgb.jpg': '/assets/products/camping-string-light-rgb.webp',
+  '/assets/products/camping-string-light-reel.jpg': '/assets/products/camping-string-light-reel.webp',
+  '/assets/products/camping-string-light-ports.jpg': '/assets/products/camping-string-light-ports.webp',
+  '/assets/products/camping-string-light-spotlight.jpg': '/assets/products/camping-string-light-spotlight.webp',
+  '/assets/products/camping-string-light-infographic-ar.jpg': '/assets/products/camping-string-light-infographic-ar.webp',
+  '/assets/products/camping-string-light-uses-ar.jpg': '/assets/products/camping-string-light-uses-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {
