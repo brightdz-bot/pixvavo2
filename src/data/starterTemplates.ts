@@ -830,8 +830,8 @@ export function createCampingStringLightLandingPage(
 ): LandingPage {
   const now = new Date().toISOString();
   const detailImages = [
-    DEFAULT_ASSETS.campingStringLightInfographicAr,
-    DEFAULT_ASSETS.campingStringLightUsesAr
+    DEFAULT_ASSETS.campingHdInfographicAr,
+    DEFAULT_ASSETS.campingHdUsesAr
   ];
   const faqs = [
     {
@@ -870,11 +870,11 @@ export function createCampingStringLightLandingPage(
     id: options?.id !== undefined ? options.id : 'lp_camping_string_light_10m',
     storeId,
     slug: options?.slug || CAMPING_STRING_LIGHT_SLUG,
-    title: 'لمبة التخييم المزدوجة 2 في 1 — شريط إنارة 10 أمتار + فانوس 360° بقوة 230 لومن',
+    title: 'لمبة التخييم المزدوجة 2 في 1 — شريط إنارة 10 أمتار + فانوس 360° يضيء الخيمة والغرفة',
     highlightTitle: 'إضاءة مخيّم كاملة وبنك طاقة للطوارئ في قرص صغير يوضع في كفّ يدك!',
     description:
-      'وداعاً لأسلاك الزينة المتشابكة والمصابيح الضخمة في الرحلات والانقطاعات! لمبة التخييم المزدوجة 2 في 1 تجمع بين شريط إنارة مرن بطول 10 أمتار وفانوس تخييم 360° وكشاف ليلي في قرص مدمج وخفيف (108×37 مم) يرافقك أينما ذهبت.\n\n' +
-      '✨ إضاءة مزدوجة احترافية: شريط LED مرن بطول 10 أمتار (32.8 قدم) بأوضاع دافئة وملوّنة RGB وتنفّس، مع فانوس 360° مزوّد بـ 24 لمبة 2835 LED بقوة 230 لومن (مريحة للعين بدون وهج) + كشاف مركّز للمسارات الليلية.\n' +
+      'وداعاً لأسلاك الزينة المتشابكة والمصابيح الضخمة في الرحلات وانقطاع الكهرباء! لمبة التخييم المزدوجة 2 في 1 تجمع بين شريط إنارة مرن بطول 10 أمتار وفانوس تخييم 360° وكشاف ليلي في قرص مدمج وخفيف (108×37 مم) يرافقك أينما ذهبت.\n\n' +
+      '✨ إضاءة قوية ومريحة للعين (أقوى بـ 4 مرات من فلاش الهاتف): شريط LED مرن بطول 10 أمتار (32.8 قدم) بأوضاع دافئة وملوّنة RGB وتنفّس، مع فانوس 360° بـ 24 لمبة 2835 LED بقوة 230 لومن يضيء خيمة كاملة أو غرفة كاملة بدون وهج + كشاف مركّز للمسارات الليلية.\n' +
       '🌀 بكرة لف يدوية في 30 ثانية: آلية لف ذكية مانعة للتشابك تجمع الـ 10 أمتار بالكامل داخل القرص في ثوانٍ لتخزين نظيف في الحقيبة أو الجيب.\n' +
       '🧲 تثبيت فوري بدون استخدام اليدين: مزوّدة بمغناطيس قوي مدمج للتثبيت على هيكل السيارة والطاولات المعدنية وأعمدة المظلات، بالإضافة إلى خطاف تعليق قابل للطي للخيام والأشجار والحبال.\n' +
       '🔋 بطارية 1800mAh + بنك طاقة + IP43: تدوم من 5 إلى 10 ساعات، تُشحن عبر USB Type-C (5V/1A خلال 4–5 ساعات)، تضم منفذ USB-A (5V/1A) لشحن الهاتف في الطوارئ، ومقاومة للغبار ورذاذ الماء بمعيار IP43 (مناسبة للندى والعشب الرطب ورذاذ المطر الخفيف).\n\n' +
@@ -882,13 +882,16 @@ export function createCampingStringLightLandingPage(
     category: 'التخييم والرحلات والإضاءة',
     stock: 50,
     badgeText: 'تخفيض 900 دج',
-    mainImage: DEFAULT_ASSETS.campingStringLightHero,
+    mainImage: DEFAULT_ASSETS.campingHdStudioWarm,
     galleryImages: [
-      DEFAULT_ASSETS.campingStringLightHero,
-      DEFAULT_ASSETS.campingStringLightRgb,
-      DEFAULT_ASSETS.campingStringLightReel,
-      DEFAULT_ASSETS.campingStringLightPorts,
-      DEFAULT_ASSETS.campingStringLightSpotlight
+      DEFAULT_ASSETS.campingHdStudioWarm,
+      DEFAULT_ASSETS.campingHdStudioRgb,
+      DEFAULT_ASSETS.campingHdTerraceNight,
+      DEFAULT_ASSETS.campingHdTentGlow,
+      DEFAULT_ASSETS.campingHdWindingReel,
+      DEFAULT_ASSETS.campingHdPowerbank,
+      DEFAULT_ASSETS.campingHdHookMagnets,
+      DEFAULT_ASSETS.campingHdPortsIp43
     ],
     detailImages,
     offers: [

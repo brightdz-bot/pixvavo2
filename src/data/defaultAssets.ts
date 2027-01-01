@@ -65,7 +65,17 @@ export const DEFAULT_ASSETS = {
   campingStringLightPorts: '/assets/products/camping-string-light-ports.jpg',
   campingStringLightSpotlight: '/assets/products/camping-string-light-spotlight.jpg',
   campingStringLightInfographicAr: '/assets/products/camping-string-light-infographic-ar.jpg',
-  campingStringLightUsesAr: '/assets/products/camping-string-light-uses-ar.jpg'
+  campingStringLightUsesAr: '/assets/products/camping-string-light-uses-ar.jpg',
+  campingHdStudioWarm: '/assets/products/camping-hd-01-studio-warm.jpg',
+  campingHdStudioRgb: '/assets/products/camping-hd-02-studio-rgb.jpg',
+  campingHdTerraceNight: '/assets/products/camping-hd-03-terrace-night.jpg',
+  campingHdTentGlow: '/assets/products/camping-hd-04-tent-glow.jpg',
+  campingHdWindingReel: '/assets/products/camping-hd-05-winding-reel.jpg',
+  campingHdPowerbank: '/assets/products/camping-hd-06-powerbank.jpg',
+  campingHdHookMagnets: '/assets/products/camping-hd-07-hook-magnets.jpg',
+  campingHdPortsIp43: '/assets/products/camping-hd-08-ports-ip43.jpg',
+  campingHdInfographicAr: '/assets/products/camping-hd-infographic-ar.jpg',
+  campingHdUsesAr: '/assets/products/camping-hd-uses-ar.jpg'
 };
 
 /**
@@ -128,7 +138,17 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/camping-string-light-ports.jpg': '/assets/products/camping-string-light-ports.webp',
   '/assets/products/camping-string-light-spotlight.jpg': '/assets/products/camping-string-light-spotlight.webp',
   '/assets/products/camping-string-light-infographic-ar.jpg': '/assets/products/camping-string-light-infographic-ar.webp',
-  '/assets/products/camping-string-light-uses-ar.jpg': '/assets/products/camping-string-light-uses-ar.webp'
+  '/assets/products/camping-string-light-uses-ar.jpg': '/assets/products/camping-string-light-uses-ar.webp',
+  '/assets/products/camping-hd-01-studio-warm.jpg': '/assets/products/camping-hd-01-studio-warm.webp',
+  '/assets/products/camping-hd-02-studio-rgb.jpg': '/assets/products/camping-hd-02-studio-rgb.webp',
+  '/assets/products/camping-hd-03-terrace-night.jpg': '/assets/products/camping-hd-03-terrace-night.webp',
+  '/assets/products/camping-hd-04-tent-glow.jpg': '/assets/products/camping-hd-04-tent-glow.webp',
+  '/assets/products/camping-hd-05-winding-reel.jpg': '/assets/products/camping-hd-05-winding-reel.webp',
+  '/assets/products/camping-hd-06-powerbank.jpg': '/assets/products/camping-hd-06-powerbank.webp',
+  '/assets/products/camping-hd-07-hook-magnets.jpg': '/assets/products/camping-hd-07-hook-magnets.webp',
+  '/assets/products/camping-hd-08-ports-ip43.jpg': '/assets/products/camping-hd-08-ports-ip43.webp',
+  '/assets/products/camping-hd-infographic-ar.jpg': '/assets/products/camping-hd-infographic-ar.webp',
+  '/assets/products/camping-hd-uses-ar.jpg': '/assets/products/camping-hd-uses-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {
