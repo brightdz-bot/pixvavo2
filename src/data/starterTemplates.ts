@@ -952,6 +952,136 @@ export function createCampingStringLightLandingPage(
   };
 }
 
+export const CAR_EMERGENCY_LIGHT_SLUG = 'car-emergency-light-10m';
+export const CAR_EMERGENCY_LIGHT_VIDEO_URL = '/assets/videos/car-emergency-light-10m-ad.mp4';
+
+export function createCarEmergencyLightLandingPage(
+  storeId: string,
+  options?: { id?: string; slug?: string; whatsappNumber?: string }
+): LandingPage {
+  const now = new Date().toISOString();
+  const detailImages = [
+    DEFAULT_ASSETS.carEmergencyInfographicAr,
+    DEFAULT_ASSETS.campingHdPortsIp43
+  ];
+  const faqs = [
+    {
+      id: 'car_light_faq_1',
+      question: 'هل يلتصق المغناطيس بقوة على غطاء المحرك (الكابو) وهيكل السيارة؟',
+      answer:
+        'نعم، مزوّدة بـ 3 مغناطيسات قوية مدمجة في القاعدة الخلفية تثبت بإحكام على غطاء المحرك أو سقف وجوانب السيارة المعدنية لتبقى يداك حرّتين تماماً أثناء فحص البطارية أو تغيير العجلة ليلاً، بالإضافة إلى خطاف تعليق قابل للطي.'
+    },
+    {
+      id: 'car_light_faq_2',
+      question: 'هل تشحن الهاتف فعلاً في حالات الطوارئ؟ وكم تدوم البطارية؟',
+      answer:
+        'نعم، تضم بطارية ليثيوم مدمجة بسعة 1800mAh تدوم من 5 إلى 10 ساعات إضاءة متواصلة، مع منفذ USB-A (5V/1A) يعمل كبنك طاقة طارئ لشحن هاتفك مباشرة وقت الحاجة، وتُشحن بسهولة عبر كابل USB Type-C (نفس شاحن السيارة أو الهاتف).'
+    },
+    {
+      id: 'car_light_faq_3',
+      question: 'ما فائدة شريط الإضاءة بطول 10 أمتار وهل يتشابك في درج السيارة؟',
+      answer:
+        'في السهرات الليلية والرحلات بالسيارة (قعدة صحاب أو نزهة عائلية)، يمكنك سحب شريط LED بطول 10 أمتار (دافئ + ألوان RGB) وتعليقه على السيارة أو الأشجار، وعند الانتهاء تعيد لفّه بالكامل داخل القرص بالبكرة الذكية في 30 ثانية بدون أي تشابك ليُحفظ في درج السيارة بمساحة كف اليد (108×37 مم).'
+    },
+    {
+      id: 'car_light_faq_4',
+      question: 'هل تتحمّل الاستخدام الخارجي والغبار والمطر الخفيف؟',
+      answer:
+        'نعم، محمية بمعيار IP43 ضد الغبار ورذاذ الماء مع غطاء سيليكون محكم للمنافذ، مما يجعلها عملية وموثوقة في أعطال الطريق الليلية والأجواء الشتوية.'
+    },
+    {
+      id: 'car_light_faq_5',
+      question: 'كيف يتم التوصيل والدفع؟ وهل يمكنني المعاينة والتجريب قبل الدفع؟',
+      answer:
+        'التوصيل سريع لكل الولايات الـ 58 (للمنزل أو مكتب Stop Desk)، والدفع نقداً عند الاستلام بعد فتح الطرد ومعاينة قوة الإضاءة والمغناطيس بنفسك.'
+    }
+  ];
+
+  return {
+    id: options?.id !== undefined ? options.id : 'lp_car_emergency_light_10m',
+    storeId,
+    slug: options?.slug || CAR_EMERGENCY_LIGHT_SLUG,
+    title: 'لمبة طوارئ السيارة والرحلات 2 في 1 — مغناطيس على الكابو + باوربانك + شريط 10 أمتار',
+    highlightTitle: 'مُنقذ أعطال الليل في درج سيارتك: تثبيت مغناطيسي + شحن الهاتف + إضاءة 360° (190 ألف فقط!)',
+    description:
+      'لا تخرج ليلاً بسيارتك بدون هذه القطعة الذكية! قرص صغير بحجم كفّ اليد في درج سيارتك يجمع بين مصباح طوارئ مغناطيسي قوي لغطاء المحرك، بنك طاقة لشحن هاتفك عند الحاجة، وشريط إضاءة بطول 10 أمتار للجلسات والرحلات الليلية.\n\n' +
+      '🧲 3 مغناطيسات قوية على الكابو: ثبتها فوراً على غطاء المحرك أو هيكل السيارة لتبقى يداك حرّتين تماماً عند تغيير عجلة أو فحص البطارية ليلاً (مع خطاف تعليق مدمج).\n' +
+      '💡 إضاءة 360° ساطعة (أقوى بـ 4 مرات من فلاش الهاتف): 230 لومن تضيء المحرك ومحيط السيارة بالكامل + كشاف ليلي مركّز.\n' +
+      '🔋 بطارية 1800mAh (5–10 ساعات) + بنك طاقة طارئ: تشحن هاتفك عبر مخرج USB وقت الطوارئ، وتُشحن بسهولة عبر شاحن Type-C، مع مقاومة للغبار ورذاذ الماء IP43.\n' +
+      '✨ شريط 10 أمتار للسهرات والرحلات + بكرة لف في 30 ثانية: اسحبه في السهرات الليلية بالسيارة (إضاءة دافئة + RGB)، ثم لفّه بالكامل داخل القرص بدون أي تشابك!\n\n' +
+      '🔥 عرض خاص لفترة محدودة: قطعة واحدة بـ 190 ألف فقط (1,900 دج) — أو عرض القطعتين (واحدة للسيارة وواحدة للبيت أو لصديقك) بـ 350 ألف فقط بتوصيل واحد!',
+    category: 'إكسسوارات السيارات والطوارئ والرحلات',
+    stock: 50,
+    badgeText: '190 ألف فقط!',
+    mainImage: DEFAULT_ASSETS.carEmergencyHood,
+    galleryImages: [
+      DEFAULT_ASSETS.carEmergencyHood,
+      DEFAULT_ASSETS.carEmergencyPowerbank,
+      DEFAULT_ASSETS.carEmergencyGathering,
+      DEFAULT_ASSETS.campingHdHookMagnets,
+      DEFAULT_ASSETS.campingHdWindingReel,
+      DEFAULT_ASSETS.campingHdPortsIp43,
+      DEFAULT_ASSETS.campingHdStudioWarm
+    ],
+    detailImages,
+    offers: [
+      {
+        id: 'car_light_pack1',
+        title: 'قطعة واحدة — لمبة طوارئ السيارة 2 في 1 (190 ألف فقط)',
+        subtitle: 'بطارية 1800mAh + مغناطيس + بنك طاقة + شريط 10م + كابل Type-C • معاينة قبل الدفع',
+        quantity: 1,
+        price: 1900,
+        costPrice: 1050,
+        comparePrice: 2800,
+        isDefault: true
+      },
+      {
+        id: 'car_light_pack2',
+        title: 'عرض القطعتين (للسيارة والبيت) — 350 ألف فقط',
+        subtitle: 'قطعتان بتوصيل واحد فقط — وفّر 300 دج + مصاريف توصيل القطعة الثانية!',
+        quantity: 2,
+        price: 3500,
+        costPrice: 2100,
+        comparePrice: 3800,
+        badge: 'الأكثر طلباً • للسيارة والبيت',
+        isDefault: false
+      }
+    ],
+    theme: {
+      ...LANDING_THEME_PRESETS[0],
+      presetId: 'car-emergency-obsidian',
+      name: 'طوارئ السيارة الليلي (Bright DZ)',
+      primaryColor: '#f59e0b',
+      primaryHoverColor: '#d97706',
+      bgColor: '#0b111c',
+      surfaceColor: '#131d30',
+      softTintColor: '#1a2740',
+      borderColor: '#2a3a57',
+      textColor: '#ffffff',
+      accentColor: '#10b981',
+      isDark: true
+    },
+    integrations: {
+      pixelId: '',
+      whatsappNumber: options?.whatsappNumber ?? '',
+      googleSheetWebhook: '',
+      productVideoUrl: CAR_EMERGENCY_LIGHT_VIDEO_URL,
+      detailImages,
+      faqs,
+      enableFrenchSwitch: false,
+      pageSectionOrder: ['hero', 'detailImages', 'order', 'reviews'],
+      urgency: {
+        showStock: true,
+        stockThreshold: 14
+      }
+    },
+    faqs,
+    isPublished: true,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
 
 
 

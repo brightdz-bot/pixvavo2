@@ -38,7 +38,9 @@ import {
   createFloatingTeapotLandingPage,
   FLOATING_TEAPOT_SLUG,
   createCampingStringLightLandingPage,
-  CAMPING_STRING_LIGHT_SLUG
+  CAMPING_STRING_LIGHT_SLUG,
+  createCarEmergencyLightLandingPage,
+  CAR_EMERGENCY_LIGHT_SLUG
 } from '../../data/starterTemplates';
 import {
   HEADING_FONTS,
@@ -266,6 +268,32 @@ export const LandingPagesTab: React.FC<Props> = ({
   const [isAddingS21Product, setIsAddingS21Product] = useState(false);
   const [isAddingFloatingTeapotProduct, setIsAddingFloatingTeapotProduct] = useState(false);
   const [isAddingCampingLightProduct, setIsAddingCampingLightProduct] = useState(false);
+  const [isAddingCarEmergencyLightProduct, setIsAddingCarEmergencyLightProduct] = useState(false);
+
+  const hasCarEmergencyLightPage = landingPages.some(
+    p =>
+      p.id === 'lp_car_emergency_light_10m' ||
+      (typeof p.slug === 'string' && p.slug.toLowerCase().startsWith(CAR_EMERGENCY_LIGHT_SLUG))
+  );
+
+  const handleAddCarEmergencyLightTemplate = async () => {
+    if (isAddingCarEmergencyLightProduct) return;
+    setIsAddingCarEmergencyLightProduct(true);
+    try {
+      const randId = 'lp_car_light_' + Math.random().toString(36).substring(2, 8);
+      const basePage = createCarEmergencyLightLandingPage(storeId, { id: randId });
+      const saved = await onSaveLandingPage(basePage);
+      if (!saved) {
+        const suffix = Math.random().toString(36).substring(2, 6);
+        await onSaveLandingPage({
+          ...basePage,
+          slug: `${CAR_EMERGENCY_LIGHT_SLUG}-${suffix}`
+        });
+      }
+    } finally {
+      setIsAddingCarEmergencyLightProduct(false);
+    }
+  };
 
   const hasCampingLightPage = landingPages.some(
     p =>
@@ -4386,6 +4414,21 @@ export const LandingPagesTab: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {!hasCarEmergencyLightPage && (
+            <button
+              type="button"
+              onClick={handleAddCarEmergencyLightTemplate}
+              disabled={isAddingCarEmergencyLightProduct}
+              className="px-4 py-2.5 rounded-xl bg-amber-200 hover:bg-amber-300 dark:bg-amber-800/80 dark:hover:bg-amber-700/80 text-amber-950 dark:text-amber-50 border border-amber-500 dark:border-amber-500 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-60 shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>
+                {isAddingCarEmergencyLightProduct
+                  ? 'جاري نشر صفحة لمبة طوارئ السيارة...'
+                  : 'إضافة منتج جاهز: لمبة طوارئ السيارة 2 في 1 (1,900 دج)'}
+              </span>
+            </button>
+          )}
           {!hasCampingLightPage && (
             <button
               type="button"

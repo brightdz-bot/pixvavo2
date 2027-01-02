@@ -75,7 +75,11 @@ export const DEFAULT_ASSETS = {
   campingHdHookMagnets: '/assets/products/camping-hd-07-hook-magnets.jpg',
   campingHdPortsIp43: '/assets/products/camping-hd-08-ports-ip43.jpg',
   campingHdInfographicAr: '/assets/products/camping-hd-infographic-ar.jpg',
-  campingHdUsesAr: '/assets/products/camping-hd-uses-ar.jpg'
+  campingHdUsesAr: '/assets/products/camping-hd-uses-ar.jpg',
+  carEmergencyHood: '/assets/products/car-emergency-hood.jpg',
+  carEmergencyPowerbank: '/assets/products/car-emergency-powerbank.jpg',
+  carEmergencyGathering: '/assets/products/car-emergency-gathering.jpg',
+  carEmergencyInfographicAr: '/assets/products/car-emergency-infographic-ar.jpg'
 };
 
 /**
@@ -148,7 +152,11 @@ const LOCAL_WEBP_MAP: Record<string, string> = {
   '/assets/products/camping-hd-07-hook-magnets.jpg': '/assets/products/camping-hd-07-hook-magnets.webp',
   '/assets/products/camping-hd-08-ports-ip43.jpg': '/assets/products/camping-hd-08-ports-ip43.webp',
   '/assets/products/camping-hd-infographic-ar.jpg': '/assets/products/camping-hd-infographic-ar.webp',
-  '/assets/products/camping-hd-uses-ar.jpg': '/assets/products/camping-hd-uses-ar.webp'
+  '/assets/products/camping-hd-uses-ar.jpg': '/assets/products/camping-hd-uses-ar.webp',
+  '/assets/products/car-emergency-hood.jpg': '/assets/products/car-emergency-hood.webp',
+  '/assets/products/car-emergency-powerbank.jpg': '/assets/products/car-emergency-powerbank.webp',
+  '/assets/products/car-emergency-gathering.jpg': '/assets/products/car-emergency-gathering.webp',
+  '/assets/products/car-emergency-infographic-ar.jpg': '/assets/products/car-emergency-infographic-ar.webp'
 };
 
 export function resolveLocalWebpVariant(url: string): string | null {
